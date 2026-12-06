@@ -1016,7 +1016,7 @@ async function readClaude(img, file, gps, job){
 }
 
 /* ---------- photo queue ---------- */
-const queue = []; let running = false;
+const queue = []; let running = false, clearGen = 0;
 function enqueue(file){
   const card = el("div", {class: "photo"});
   const img = el("img", {alt: file.name});
@@ -1034,7 +1034,7 @@ function retryable(job, msg){
   job.card.append(el("button", {type: "button", onclick: ev => { ev.currentTarget.remove(); queue.push(job); if (!running) pump(); }}, "Try again"));
 }
 async function processOne(job){
-  const {file} = job;
+  const {file} = job, gen = clearGen;
   setStatus(job, "Opening", "busy");
   const gps = await readGps(file);
   let img;
@@ -1054,6 +1054,7 @@ async function processOne(job){
   found = found.map(a => ({...a, kind: "ocr", source: file.name}));
   if (!found.length && gps) found = [{n: null, street: "", lat: gps.lat, lon: gps.lon, kind: "gps", source: file.name}];
   if (!found.length) { setStatus(job, "No address found"); return; }
+  if (gen !== clearGen) return; // the list was cleared while this photo was being read
   const added = addStops(found);
   if (found[0].kind === "gps") fitAll();
   const what = found[0].kind === "gps" ? "Pinned where taken" : `${found.length} address${found.length === 1 ? "" : "es"}`;
@@ -1296,7 +1297,7 @@ $("fitBtn").onclick = fitAll;
 $("clearBtn").onclick = () => {
   const b = $("clearBtn");
   clearTimeout(b._t);
-  if (b.dataset.armed) { stops = []; save(); render(); b.textContent = "Clear all stops"; delete b.dataset.armed; setMenu(false); toast("All stops cleared"); return; }
+  if (b.dataset.armed) { stops = []; queue.length = 0; clearGen++; $("photos").replaceChildren(); $("photos").hidden = true; save(); render(); b.textContent = "Clear all stops"; delete b.dataset.armed; setMenu(false); toast("All stops cleared"); return; }
   b.dataset.armed = "1"; b.textContent = "Tap again to clear";
   b._t = setTimeout(() => { b.textContent = "Clear all stops"; delete b.dataset.armed; }, 4000);
 };
