@@ -46,6 +46,13 @@ The map fills the whole screen. A small bar at the top shows the stop count, an 
 - **Stop list** is a sheet that pulls up from the bottom. Drag the handle (or tap it) to switch between a small bar, half the screen and the full list. Tapping a stop drops the sheet and centres the map on it.
 - On a computer screen the stop list sits as a panel on the left instead.
 
+## Stop numbers and cities
+
+- The list is always in stop-number order. A stop without a number gets the next number after the highest one.
+- When reading on the device, numbers that break the order of a screenshot (a 71 between 10 and 12, say) are treated as misreads and corrected, and missing ones are counted in from their neighbours. Real gaps, such as stops 3, 4, 9, are kept.
+- A stop with no city takes the city, state and ZIP of the stop numbered before it, and says "(city from the stop before)". Tap **Edit** to change it.
+- Dark-mode screenshots are flipped to dark text on white before reading, which helps the reader a lot.
+
 ## The map
 
 The map uses OpenStreetMap, and addresses are found with OpenStreetMap's free geocoder (Nominatim, with Photon as a backup). That service allows about one lookup per second, so a 60-stop route takes about a minute to fill in. Results are remembered on your device, so the same address is never looked up twice. It's meant for personal use, not for hundreds of people at once.

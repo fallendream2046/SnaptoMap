@@ -281,10 +281,18 @@ const reStreet = new RegExp(`\\b(\\d{1,6}[A-Za-z]?(?:-\\d+)?\\s+(?:[NSEW]\\.?\\s
 const reStreetLoose = /\b(\d{1,6}[A-Za-z]?\s+(?:[A-Za-z]|\d+(?:st|nd|rd|th)\b)[A-Za-z0-9.' -]{2,40})/;
 const reOneLine = new RegExp(`^(.*?)\\s*,\\s*([A-Za-z][A-Za-z .'-]{1,40}?)\\s*,\\s*(${STATES})\\b\\.?\\s*(\\d{5}(?:-\\d{4})?)?`);
 function cleanStreet(s){ return s.replace(/\s+/g," ").replace(/(\s+[^A-Za-z0-9#]+|\s+[a-z]{1,2})+$/,"").trim(); }
+// OCR often reads digits as look-alike letters, so fix those inside a short number token.
+const fixDigits = t => t.replace(/[Oo]/g, "0").replace(/[Il|!]/g, "1").replace(/[Ss]/g, "5").replace(/B/g, "8").replace(/Z/g, "2");
+// A stop number in front of a street: "12", "12.", "(12)", "#12", "Stop 12", "12 -", "12 •", also "l2" or "1O".
+function stopNumber(text){
+  const t = text.replace(/[^0-9A-Za-z|!]+/g, " ").trim();
+  const m = t.match(/^(?:stop\s*)?(?:no\s*)?([0-9OoIl|!SBZg]{1,3})$/i);
+  if (!m || !/\d/.test(m[1])) return null;
+  const n = +fixDigits(m[1]).replace(/g/g, "9");
+  return Number.isFinite(n) && n > 0 && n < 1000 ? n : null;
+}
 function stopPrefix(line, street){
-  const pre = line.slice(0, line.indexOf(street)).trim();
-  const m = pre.match(/^[(\[]?(\d{1,3})[)\].]?$/);
-  return m ? +m[1] : null;
+  return stopNumber(line.slice(0, line.indexOf(street)));
 }
 function streetIn(line, strict){
   const m = line.match(reStreet) || (!strict && line.match(reStreetLoose));
@@ -295,22 +303,73 @@ function parseAddresses(text){
   const out = [], used = new Set();
   lines.forEach((line, i) => {
     let m = line.match(reOneLine);
-    if (m) { const st = streetIn(m[1], false); if (st) { out.push({n: stopPrefix(line, st), street: cleanStreet(st), city: m[2].trim(), state: m[3], zip: m[4] || ""}); used.add(i); return; } }
+    if (m) { const st = streetIn(m[1], false); if (st) { out.push({n: stopPrefix(line, st), street: cleanStreet(st), city: m[2].trim(), state: m[3], zip: m[4] || "", line: i}); used.add(i); return; } }
     m = line.match(reCity);
     if (m && i > 0 && !used.has(i - 1)) {
       for (const j of [i - 1, i - 2]) {
         if (j < 0 || used.has(j)) continue;
         const st = streetIn(lines[j], false);
-        if (st) { out.push({n: stopPrefix(lines[j], st), street: cleanStreet(st), city: m[1].trim(), state: m[2], zip: m[3] || ""}); used.add(j); used.add(i); return; }
+        if (st) { out.push({n: stopPrefix(lines[j], st), street: cleanStreet(st), city: m[1].trim(), state: m[2], zip: m[3] || "", line: j}); used.add(j); used.add(i); return; }
       }
     }
   });
   lines.forEach((line, i) => {
     if (used.has(i)) return;
     const st = streetIn(line, true);
-    if (st) out.push({n: stopPrefix(line, st), street: cleanStreet(st), city: "", state: "", zip: ""});
+    if (st) { out.push({n: stopPrefix(line, st), street: cleanStreet(st), city: "", state: "", zip: "", line: i}); used.add(i); }
   });
+  // A stop number often sits on its own line just above the address.
+  out.sort((a, b) => a.line - b.line);
+  for (const a of out) {
+    const i = a.line;
+    if (a.n == null && i > 0 && !used.has(i - 1)) { const n = stopNumber(lines[i - 1]); if (n != null) a.n = n; }
+    delete a.line;
+  }
+  fixNumbering(out);
+  fillCities(out);
   return out;
+}
+
+// Stops in one screenshot are listed in number order. A number that breaks that order
+// was misread, so it is dropped, then every gap is filled by counting on from its
+// neighbours (7, ?, 9 becomes 7, 8, 9). Real gaps such as 3, 4, 9 are kept.
+function fixNumbering(list){
+  // Keep the largest set of numbers that fit in order with room for the stops between
+  // them (n minus position never goes down). Ties go to the set with the most stops
+  // exactly in a row.
+  const idx = list.map((a, i) => i).filter(i => list[i].n != null);
+  const key = i => list[i].n - i;
+  const best = idx.map(() => ({score: 1, from: -1}));
+  idx.forEach((i, x) => {
+    for (let y = 0; y < x; y++) {
+      const j = idx[y];
+      if (key(j) > key(i) || list[j].n >= list[i].n) continue;
+      const score = best[y].score + 1 + (key(j) === key(i) ? 0.01 : 0);
+      if (score > best[x].score) best[x] = {score, from: y};
+    }
+  });
+  const good = [];
+  if (idx.length) {
+    let x = best.reduce((m, b, k) => b.score > best[m].score ? k : m, 0);
+    for (; x >= 0; x = best[x].from) good.unshift(idx[x]);
+  }
+  list.forEach((a, i) => { if (!good.includes(i)) a.n = null; });
+  if (!good.length) return;
+  list.forEach((a, i) => {
+    if (a.n != null) return;
+    const p = good.filter(g => g < i).pop(), q = good.find(g => g > i);
+    const guess = p != null ? list[p].n + (i - p) : list[q].n - (q - i);
+    if (guess > 0 && (q == null || guess < list[q].n) && (p == null || guess > list[p].n)) a.n = guess;
+  });
+}
+
+// A stop with no city takes the city, state and ZIP of the stop before it.
+function fillCities(list, before){
+  let prev = before && before.city ? before : null;
+  for (const a of list) {
+    if (a.street && !a.city && prev) { a.city = prev.city; a.state = a.state || prev.state; if (!a.zip) a.zip = prev.zip || ""; a.cityFrom = "previous"; }
+    if (a.city) prev = a;
+  }
 }
 
 /* ---------- state ---------- */
@@ -326,7 +385,9 @@ let sessionKey = cfg.apiKey || "";
 const geoCache = store.get(GEO, {});
 
 function save(){ store.set(KEY, stops); }
-function load(){ stops = store.get(KEY, []); seq = stops.reduce((m, s) => Math.max(m, s.order || 0), 0); }
+function load(){ stops = store.get(KEY, []);
+  let top = stops.reduce((m, s) => Math.max(m, s.n ?? 0), 0);
+  [...stops].sort((a, b) => (a.order || 0) - (b.order || 0)).forEach(s => { if (s.n == null) s.n = ++top; }); seq = stops.reduce((m, s) => Math.max(m, s.order || 0), 0); }
 
 const locality = s => [s.city, [s.state, s.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 const hasCoords = s => typeof s.lat === "number" && typeof s.lon === "number";
@@ -345,6 +406,17 @@ const sorted = () => [...stops].sort((a, b) => (a.n ?? 1e9) - (b.n ?? 1e9) || a.
 const labelOf = (s, i) => s.n != null ? String(s.n) : String(i + 1);
 
 function addStops(list){
+  // Every stop gets a number: ones without a number go after the highest number so far.
+  let top = stops.reduce((m, s) => Math.max(m, s.n ?? 0), 0);
+  for (const s of list) if (s.n != null) top = Math.max(top, s.n);
+  const known = new Set(stops.map(keyOf));
+  for (const s of list) if (s.n == null && !known.has(keyOf(s))) s.n = ++top;
+  // A stop with no city borrows it from the stop numbered just before it.
+  for (const s of [...list].sort((a, b) => a.n - b.n)) {
+    if (!s.street || s.city) continue;
+    const prev = [...stops, ...list].filter(o => o !== s && o.city && o.street && o.n < s.n).sort((a, b) => b.n - a.n)[0];
+    if (prev) Object.assign(s, {city: prev.city, state: s.state || prev.state, zip: s.zip || prev.zip || "", cityFrom: "previous"});
+  }
   const have = new Map(stops.map(s => [keyOf(s), s]));
   let added = 0;
   for (const s of list) {
@@ -490,6 +562,7 @@ function render(){
           el("button", {type: "button", class: "primary", onclick: () => {
             const p = parseLocality(loc.value);
             const before = query(s);
+            if (locality(p) !== locality(s)) delete s.cityFrom;
             Object.assign(s, {street: street.value.trim(), ...p, n: num.value === "" ? null : +num.value, note: note.value.trim()});
             if (s.street && query(s) !== before) { s.kind = s.kind === "gps" ? "manual" : s.kind; delete s.lat; delete s.lon; s.geo = "pending"; geocodeLater(s.id); }
             editing = null; save(); render();
@@ -503,7 +576,7 @@ function render(){
         : s.kind === "manual" ? (s.source === "imported" ? "Imported" : "Typed in") : `From ${s.source}`;
       li.append(el("div", {},
         el("div", {class: "street", onclick: () => setActive(s.id)}, s.street || "Photo location"),
-        el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`)),
+        el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`) + (s.cityFrom ? " (city from the stop before)" : "")),
         s.note ? el("div", {class: "note"}, s.note) : null,
         el("div", {class: "meta" + (s.geo === "missing" || s.geo === "error" ? " err" : "")}, s.done ? "Delivered" : status)));
       const acts = el("div", {class: "row-actions"},
@@ -599,6 +672,24 @@ function slices(img, maxPieces){
 }
 
 /* ---------- readers ---------- */
+// Prepare a photo for OCR: small text is enlarged, large photos are shrunk so phones
+// don't run out of memory, colours become grey, and dark-mode screenshots are flipped
+// to dark text on white, which the reader handles much better.
+function ocrCanvas(img){
+  const side = Math.max(img.width, img.height);
+  const scale = side < 1400 ? Math.min(2, 2000 / side) : Math.min(1, 2600 / side);
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  const g = c.getContext("2d", {willReadFrequently: true});
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) { const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; px[i] = px[i + 1] = px[i + 2] = y; sum += y; }
+  if (sum / (px.length / 4) < 110) for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255 - px[i];
+  g.putImageData(d, 0, 0);
+  return c;
+}
 let ocrWorker = null, ocrJob = null, ocrScript = null;
 const OCR_CDNS = ["https://cdn.jsdelivr.net/npm/", "https://unpkg.com/"];
 function loadScript(src){
@@ -644,8 +735,7 @@ async function readLocal(img, job){
     if (!ocrWorker) throw {code: "ocr_unavailable"};
   }
   setStatus(job, "Reading", "busy");
-  // 2200px is enough for screenshots and keeps phones from running out of memory.
-  const c = canvasOf(img, 0, 0, img.width, img.height, 2200);
+  const c = ocrCanvas(img);
   const {data} = await ocrWorker.recognize(c);
   return parseAddresses(data.text);
 }
