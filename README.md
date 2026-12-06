@@ -38,6 +38,14 @@ Open **Settings** to choose:
 
 Photos with location data and no readable address are pinned where they were taken. Some iPhone photo pickers remove location from photos, so this only works when location is kept.
 
+## The layout
+
+The map fills the whole screen. A small bar at the top shows the stop count, an **Add photos** button and a **☰** menu button.
+
+- **☰ menu** pulls down from the top. It holds everything else: choose photos, paste or import, optimize route, driver manifest, Google Maps directions, copy and CSV export, settings and clear all.
+- **Stop list** is a sheet that pulls up from the bottom. Drag the handle (or tap it) to switch between a small bar, half the screen and the full list. Tapping a stop drops the sheet and centres the map on it.
+- On a computer screen the stop list sits as a panel on the left instead.
+
 ## The map
 
 The map uses OpenStreetMap, and addresses are found with OpenStreetMap's free geocoder (Nominatim, with Photon as a backup). That service allows about one lookup per second, so a 60-stop route takes about a minute to fill in. Results are remembered on your device, so the same address is never looked up twice. It's meant for personal use, not for hundreds of people at once.
@@ -55,11 +63,11 @@ These features cover what RouteAtlas does: bulk import, routes with 60+ stops, r
 - **Delivered** on each stop crosses it off and greys out its pin. **Navigate to next stop** then opens the next stop that hasn't been delivered.
 - **Edit** on a stop also takes a note for the driver, such as a gate code.
 
-## Other buttons
+## Other buttons (in the ☰ menu)
 
 - **Stops 1–10, 11–20…** open Google Maps directions through those stops in order.
-- **CSV** downloads every stop, including notes and what's been delivered. You can import it into Google My Maps to see all the stops on one shared map.
-- **Copy** copies the numbered list of addresses.
+- **Download CSV** downloads every stop, including notes and what's been delivered. You can import it into Google My Maps to see all the stops on one shared map.
+- **Copy list** copies the numbered list of addresses.
 - **Copy CSV** copies the same data as the CSV file, ready to paste into a spreadsheet.
 
 Your stops are saved in your browser on this device only.

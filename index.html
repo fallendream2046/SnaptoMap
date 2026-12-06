@@ -15,32 +15,61 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
-/* Layout: map and stop list side by side on wide screens; on a phone the map sits on top and the list scrolls below it */
+/* Layout: the map fills the screen. A floating top bar holds the pull-down menu; stops live in a pull-up sheet (a left-hand panel on wide screens). */
 :root{
   --bg:#f3f6f5; --surface:#ffffff; --ink:#14232b; --muted:#5b6b70; --line:#d8e0de;
   --pin:#0b6e4f; --pin-ink:#ffffff; --pin-soft:#dcefe7; --gps:#b26a00; --gps-soft:#fbecd2;
   --danger:#b3261e; --focus:#2563eb;
   --display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
   --body:"Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;
+  --glass:rgba(255,255,255,.86); --shadow:0 8px 28px rgba(16,35,43,.18);
+  --sheet-h:118px;
   color-scheme:light;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#0f171a; --surface:#172226; --ink:#e6eeec; --muted:#93a3a6; --line:#2a3a3f;
   --pin:#3fbf8f; --pin-ink:#06261b; --pin-soft:#163a2f; --gps:#f0a638; --gps-soft:#3a2a10;
-  --danger:#ff8a80; --focus:#7aa7ff; color-scheme:dark }}
+  --danger:#ff8a80; --focus:#7aa7ff; --glass:rgba(23,34,38,.86); --shadow:0 8px 28px rgba(0,0,0,.45); color-scheme:dark }}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--ink)}
 body{font-family:var(--body);font-size:16px;line-height:1.5;padding-top:env(safe-area-inset-top,0px)}
 h1,h2{font-family:var(--display);margin:0;line-height:1.1;text-wrap:balance}
 p{margin:0}
-.app{display:grid;grid-template-columns:minmax(0,1fr) 420px;height:100%}
-#map{height:100%;min-height:320px;background:var(--line)}
-.side{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--bg)}
-.top{padding:16px max(16px,env(safe-area-inset-right,0px)) 12px 16px;display:grid;gap:12px;border-bottom:1px solid var(--line)}
-.titlerow{display:flex;justify-content:space-between;align-items:center;gap:12px}
-h1{font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
-.scroll{overflow-y:auto;padding:12px max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) 16px;display:grid;gap:14px;align-content:start}
+html,body{overflow:hidden;overscroll-behavior:none}
+#map{position:fixed;inset:0;z-index:0;background:var(--line)}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);box-shadow:var(--shadow);border:1px solid var(--line)}
+.topbar{position:fixed;z-index:1001;top:calc(10px + env(safe-area-inset-top,0px));left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:999px}
+.brand{font-family:var(--display);font-weight:800;font-size:1.08rem;letter-spacing:-.01em;white-space:nowrap;margin:0;line-height:1}
+.chip{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;font-variant-numeric:tabular-nums}
+.topbar .btn,.topbar button{border-radius:999px;padding:9px 14px}
+.iconbtn{width:42px;height:42px;padding:0!important;justify-content:center;font-size:1.15rem}
+.iconbtn[aria-expanded="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.menu{position:fixed;z-index:1002;top:calc(68px + env(safe-area-inset-top,0px));right:max(10px,env(safe-area-inset-right,0px));width:min(380px,calc(100vw - 20px));max-height:calc(100dvh - 84px - env(safe-area-inset-top,0px));overflow:auto;border-radius:20px;padding:16px;display:grid;gap:16px;transform-origin:top right;transition:opacity .18s ease,transform .18s ease,visibility .18s}
+.menu:not(.open){opacity:0;transform:translateY(-10px) scale(.98);visibility:hidden;pointer-events:none}
+.menu section{display:grid;gap:8px}
+.menu .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.menu .grid > *{justify-content:center;text-align:center}
+.menu .wide{grid-column:1/-1}
+.menu .foot2{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.sheet{position:fixed;z-index:1000;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));bottom:0;height:var(--sheet-h);border-radius:22px 22px 0 0;border-bottom:0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0px);transition:height .28s cubic-bezier(.2,.8,.2,1)}
+.sheet.dragging{transition:none}
+.grab{touch-action:none;cursor:grab;padding:8px 16px 12px;display:grid;gap:8px;flex:none;user-select:none;-webkit-user-select:none}
+.grab::before{content:"";justify-self:center;width:42px;height:5px;border-radius:3px;background:var(--muted);opacity:.45}
+.sheethead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.sheethint{font-size:.8rem;color:var(--muted);white-space:nowrap}
+.sheetbody{overflow-y:auto;padding:0 16px 16px;display:grid;gap:12px;align-content:start;flex:1;min-height:0;overscroll-behavior:contain}
+.fab{position:fixed;z-index:999;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(var(--sheet-h) + 12px);width:46px;height:46px;border-radius:999px;justify-content:center;padding:0;font-size:1.2rem;transition:bottom .28s cubic-bezier(.2,.8,.2,1)}
+.leaflet-bottom.leaflet-right{bottom:calc(var(--sheet-h) + 66px);transition:bottom .28s cubic-bezier(.2,.8,.2,1)}
+.leaflet-control-attribution{border-radius:6px 0 0 6px}
+@media (min-width:900px){
+  .sheet{left:max(16px,env(safe-area-inset-left,0px));right:auto;width:420px;bottom:16px;border-radius:22px;border-bottom:1px solid var(--line)}
+  .fab{bottom:16px}
+  .leaflet-bottom.leaflet-right{bottom:70px}
+  .topbar{right:auto;width:min(560px,calc(100vw - 32px));left:max(16px,env(safe-area-inset-left,0px))}
+  .menu{left:max(16px,env(safe-area-inset-left,0px));right:auto;transform-origin:top left}
+}
+@media (prefers-reduced-motion:reduce){.sheet,.menu,.fab,.leaflet-bottom.leaflet-right{transition:none}}
 .label{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
 button,.btn{font:inherit;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 13px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;line-height:1.2}
 button:hover,.btn:hover{border-color:var(--pin)}
@@ -95,11 +124,11 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px}
 .mk span{transform:rotate(45deg);color:var(--pin-ink);font:700 12px/1 var(--body)}
 .mk.gps{background:var(--gps)}
 .leaflet-container{font-family:var(--body)}
-.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:.9rem;z-index:2000}
+.toast{position:fixed;left:50%;bottom:calc(var(--sheet-h) + 16px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:.9rem;z-index:2000}
 .routebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .routebar .primary{padding:9px 13px}
 .check.small{display:flex;gap:6px;align-items:center;font-size:.85rem;color:var(--muted);font-weight:400}
-.next{background:var(--pin-soft);border-color:transparent;justify-content:flex-start;width:100%}
+.next{background:var(--pin);color:var(--pin-ink);border-color:var(--pin);justify-content:flex-start;width:100%}
 .stop.done{opacity:.6}
 .stop.done .street{text-decoration:line-through}
 .stop.done .pinbadge{background:var(--muted)}
@@ -123,67 +152,76 @@ dialog h2{font-size:1.2rem}
   #manifestPrint .mtable th,#manifestPrint .mtable td{border-bottom:1px solid #999;color:#000}
   #manifestPrint tr{break-inside:avoid}
 }
-@media (max-width:820px){
-  .app{display:block;height:auto}
-  #map{height:46vh}
-  .side{border-left:0;position:relative;z-index:2}
-  .top{padding-left:max(16px,env(safe-area-inset-left,0px))}
-  .scroll{overflow:visible;padding-left:max(16px,env(safe-area-inset-left,0px))}
-}
 </style>
 </head>
 <body>
-<div class="app">
-  <div id="map" role="region" aria-label="Map of stops"></div>
-  <aside class="side">
-    <div class="top">
-      <div class="titlerow">
-        <h1>Snap to Map</h1>
-        <button id="settingsBtn" type="button" aria-label="Settings">Settings</button>
-      </div>
-      <div class="pickrow">
-        <label class="btn primary" for="files">Choose photos</label>
-        <input id="files" type="file" accept="image/*" multiple>
-        <button id="importBtn" type="button">Paste or import addresses</button>
-        <span class="hint" id="readerHint">Reading on this device</span>
-      </div>
-      <div id="notice" class="notice" hidden></div>
-      <div id="photos" class="photos" hidden></div>
+<div id="map" role="region" aria-label="Map of stops"></div>
+<input id="files" type="file" accept="image/*" multiple hidden>
+
+<header class="topbar glass" id="topbar">
+  <h1 class="brand">Snap to Map</h1>
+  <span class="chip" id="chip"></span>
+  <label class="btn primary" for="files">Add photos</label>
+  <button id="menuBtn" class="iconbtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button>
+</header>
+
+<nav class="menu glass" id="menu" aria-label="Menu">
+  <section>
+    <div class="label">Add stops</div>
+    <div class="grid">
+      <label class="btn primary" for="files">Choose photos</label>
+      <button id="importBtn" type="button">Paste or import</button>
     </div>
-    <div class="scroll">
-      <div class="summary">
-        <div class="count" id="count">0<small>stops</small></div>
-        <div class="actions">
-          <button id="fitBtn" type="button">Show all</button>
-          <button id="copyBtn" type="button">Copy</button>
-          <button id="copyCsvBtn" type="button">Copy CSV</button>
-          <button id="csvBtn" type="button">CSV</button>
-          <button id="clearBtn" type="button">Clear</button>
-        </div>
-      </div>
-      <div style="display:grid;gap:8px">
-        <div class="label">Route</div>
-        <div class="routebar">
-          <button id="optimizeBtn" type="button" class="primary">Optimize route</button>
-          <button id="undoOptBtn" type="button" hidden>Undo</button>
-          <button id="manifestBtn" type="button">Driver manifest</button>
-          <label class="check small"><input id="roundTrip" type="checkbox"> Return to start</label>
-        </div>
-        <div class="hint" id="routeStats"></div>
-        <a id="nextStop" class="btn next" hidden target="_blank" rel="noopener"></a>
-      </div>
-      <div>
-        <div class="label" style="margin-bottom:6px">Directions in Google Maps</div>
-        <div class="routes" id="routes"></div>
-      </div>
-      <ul class="stops" id="stops"></ul>
-      <form class="add" id="addForm">
-        <input id="addInput" type="text" placeholder="Add an address: 20 Black Fox Way, Redwood City, CA" autocomplete="off">
-        <button type="submit">Add</button>
-      </form>
+    <span class="hint" id="readerHint">Reading on this device</span>
+  </section>
+  <section>
+    <div class="label">Route</div>
+    <div class="grid">
+      <button id="optimizeBtn" type="button" class="primary">Optimize route</button>
+      <button id="manifestBtn" type="button">Driver manifest</button>
+      <button id="undoOptBtn" type="button" class="wide" hidden>Undo optimize</button>
     </div>
-  </aside>
-</div>
+    <label class="check small"><input id="roundTrip" type="checkbox"> Return to start</label>
+    <div class="hint" id="routeStats"></div>
+  </section>
+  <section>
+    <div class="label">Directions in Google Maps</div>
+    <div class="routes" id="routes"></div>
+  </section>
+  <section>
+    <div class="label">Export</div>
+    <div class="grid">
+      <button id="copyBtn" type="button">Copy list</button>
+      <button id="copyCsvBtn" type="button">Copy CSV</button>
+      <button id="csvBtn" type="button" class="wide">Download CSV</button>
+    </div>
+  </section>
+  <div class="foot2">
+    <button id="settingsBtn" type="button">Settings</button>
+    <button id="clearBtn" type="button">Clear all stops</button>
+  </div>
+</nav>
+
+<button id="fitBtn" class="fab glass" type="button" aria-label="Show all stops" title="Show all stops">⤢</button>
+
+<section class="sheet glass" id="sheet" aria-label="Stops">
+  <div class="grab" id="grab" role="button" tabindex="0" aria-label="Show or hide the stop list">
+    <div class="sheethead">
+      <div class="count" id="count">0<small>stops</small></div>
+      <span class="sheethint" id="sheetHint">Pull up for stops</span>
+    </div>
+  </div>
+  <div class="sheetbody" id="sheetBody">
+    <a id="nextStop" class="btn next" hidden target="_blank" rel="noopener"></a>
+    <div id="notice" class="notice" hidden></div>
+    <div id="photos" class="photos" hidden></div>
+    <ul class="stops" id="stops"></ul>
+    <form class="add" id="addForm">
+      <input id="addInput" type="text" placeholder="Add an address: 20 Black Fox Way, Redwood City, CA" autocomplete="off">
+      <button type="submit">Add</button>
+    </form>
+  </div>
+</section>
 
 <dialog id="settings">
   <form method="dialog" id="settingsForm">
@@ -323,7 +361,8 @@ function addStops(list){
 }
 
 /* ---------- map ---------- */
-const map = L.map("map", {zoomControl: true}).setView([39.5, -98.35], 4);
+const map = L.map("map", {zoomControl: false}).setView([39.5, -98.35], 4);
+L.control.zoom({position: "bottomright"}).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
@@ -351,16 +390,29 @@ function drawMarkers(list){
     L.polyline(line, {color, weight: 3, opacity: 0.7, dashArray: "6 6", interactive: false}).addTo(layer);
   }
 }
+/* The part of the map not covered by the top bar or the stop sheet. */
+function visibleArea(){
+  const W = innerWidth, H = innerHeight, sh = $("sheet").getBoundingClientRect(), top = $("topbar").getBoundingClientRect().bottom + 12;
+  const side = sh.width < W * 0.6;
+  return {left: side ? sh.right + 12 : 12, right: W - 12, top, bottom: side ? H - 12 : sh.top - 12};
+}
+function centerOn(latlng, zoom){
+  const v = visibleArea(), p = map.project(latlng, zoom);
+  const shift = L.point(innerWidth / 2 - (v.left + v.right) / 2, innerHeight / 2 - (v.top + v.bottom) / 2);
+  map.setView(map.unproject(p.add(shift), zoom), zoom);
+}
 function fitAll(){
   const pts = stops.filter(hasCoords).map(s => [s.lat, s.lon]);
   if (!pts.length) return;
-  if (pts.length === 1) map.setView(pts[0], 15); else map.fitBounds(pts, {padding: [36, 36], maxZoom: 16});
+  if (pts.length === 1) return centerOn(L.latLng(pts[0]), 15);
+  const v = visibleArea();
+  map.fitBounds(pts, {paddingTopLeft: [v.left + 24, v.top + 24], paddingBottomRight: [innerWidth - v.right + 24, innerHeight - v.bottom + 24], maxZoom: 16});
 }
 function setActive(id, pan = true){
   activeId = id;
   document.querySelectorAll(".stop").forEach(li => li.classList.toggle("active", li.dataset.id === id));
   const m = markers.get(id);
-  if (m && pan) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup(); if (innerWidth <= 820) $("map").scrollIntoView({behavior: "smooth"}); }
+  if (m && pan) { if (sheetState === "full" && innerWidth < 900) setSheet("peek"); centerOn(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup(); }
   if (!pan) document.querySelector(`.stop[data-id="${id}"]`)?.scrollIntoView({block: "nearest", behavior: "smooth"});
 }
 
@@ -410,6 +462,7 @@ function render(){
   const placed = list.filter(hasCoords).length;
   const delivered = list.filter(s => s.done).length;
   $("count").replaceChildren(String(list.length), el("small", {}, list.length === 1 ? "stop" : "stops", list.length ? ` · ${placed} on map` : "", delivered ? ` · ${delivered} delivered` : ""));
+  $("chip").textContent = list.length ? `${list.length} stop${list.length === 1 ? "" : "s"}${delivered ? ` · ${delivered} done` : ""}` : "";
   const onMap = list.filter(hasCoords);
   $("routeStats").textContent = onMap.length >= 2
     ? `About ${pathMiles(onMap, cfg.roundTrip).toFixed(1)} mi in a straight line${cfg.roundTrip ? ", back to the start" : ""}. Roads add more. Optimizing starts from the current first stop.`
@@ -612,6 +665,7 @@ function enqueue(file){
   const st = el("div", {class: "st busy"}, "Waiting");
   card.append(img, st);
   $("photos").hidden = false; $("photos").append(card);
+  if (sheetState === "peek") setSheet("half");
   queue.push({file, img, st, card});
   if (!running) pump();
 }
@@ -800,6 +854,67 @@ $("csvFile").addEventListener("change", async e => {
   finishImport(found, skipped);
 });
 
+/* ---------- pull-down menu ---------- */
+function setMenu(open){
+  $("menu").classList.toggle("open", open);
+  $("menuBtn").setAttribute("aria-expanded", String(open));
+  $("menuBtn").textContent = open ? "✕" : "☰";
+}
+$("menuBtn").onclick = () => setMenu(!$("menu").classList.contains("open"));
+$("menu").addEventListener("click", e => {
+  if (e.target.closest("button, a, label.btn")) setTimeout(() => setMenu(false), 0);
+});
+document.addEventListener("pointerdown", e => {
+  if ($("menu").classList.contains("open") && !e.target.closest("#menu, #menuBtn")) setMenu(false);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
+
+/* ---------- pull-up stop sheet: peek, half or full height ---------- */
+let sheetState = "peek";
+function sheetHeights(){
+  const sb = parseFloat(getComputedStyle($("sheet")).paddingBottom) || 0;
+  const desk = innerWidth >= 900;
+  const top = $("topbar").getBoundingClientRect().bottom + 10;
+  return {peek: 78 + sb, half: Math.round(innerHeight * 0.48), full: Math.round(innerHeight - top - (desk ? 16 : 0))};
+}
+function setSheet(state, px){
+  sheetState = state;
+  const h = px ?? sheetHeights()[state];
+  document.documentElement.style.setProperty("--sheet-h", h + "px");
+  $("sheetHint").textContent = innerWidth >= 900 ? "" : state === "peek" ? "Pull up for stops" : "Pull down for the map";
+}
+(() => {
+  const grab = $("grab"), sheet = $("sheet");
+  let startY = 0, startH = 0, moved = 0, dragging = false;
+  grab.addEventListener("pointerdown", e => {
+    dragging = true; moved = 0; startY = e.clientY; startH = sheet.getBoundingClientRect().height;
+    sheet.classList.add("dragging"); grab.setPointerCapture(e.pointerId);
+  });
+  grab.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const hs = sheetHeights(), dy = startY - e.clientY;
+    moved = Math.max(moved, Math.abs(dy));
+    const h = Math.min(hs.full, Math.max(hs.peek, startH + dy));
+    document.documentElement.style.setProperty("--sheet-h", h + "px");
+  });
+  const end = e => {
+    if (!dragging) return;
+    dragging = false; sheet.classList.remove("dragging");
+    const hs = sheetHeights(), h = sheet.getBoundingClientRect().height;
+    if (moved < 6) return setSheet(sheetState === "peek" ? "half" : sheetState === "half" ? "peek" : "half");
+    const nearest = Object.entries(hs).sort((a, b) => Math.abs(a[1] - h) - Math.abs(b[1] - h))[0][0];
+    setSheet(nearest);
+  };
+  grab.addEventListener("pointerup", end);
+  grab.addEventListener("pointercancel", end);
+  grab.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSheet(sheetState === "peek" ? "half" : "peek"); }
+    if (e.key === "ArrowUp") setSheet(sheetState === "peek" ? "half" : "full");
+    if (e.key === "ArrowDown") setSheet(sheetState === "full" ? "half" : "peek");
+  });
+  addEventListener("resize", () => setSheet(sheetState));
+})();
+
 /* ---------- settings ---------- */
 function syncSettings(){
   $("reader").value = cfg.reader; $("apiKey").value = sessionKey; $("remember").checked = !!cfg.apiKey;
@@ -851,7 +966,7 @@ $("csvBtn").onclick = () => {
   document.body.append(a); a.click(); a.remove();
 };
 
-load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; render(); fitAll();
+load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; setSheet(innerWidth >= 900 ? "half" : "peek"); render(); fitAll();
 for (const s of stops) if (s.geo === "pending") geocodeLater(s.id);
 </script>
 </body>
