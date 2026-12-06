@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Snap to Map</title>
+<meta name="description" content="Pick photos or route screenshots, read the addresses, and pin them on a map.">
+<meta name="theme-color" content="#0b6e4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Snap to Map">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+/* Layout: map and stop list side by side on wide screens; on a phone the map sits on top and the list scrolls below it */
+:root{
+  --bg:#f3f6f5; --surface:#ffffff; --ink:#14232b; --muted:#5b6b70; --line:#d8e0de;
+  --pin:#0b6e4f; --pin-ink:#ffffff; --pin-soft:#dcefe7; --gps:#b26a00; --gps-soft:#fbecd2;
+  --danger:#b3261e; --focus:#2563eb;
+  --display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0f171a; --surface:#172226; --ink:#e6eeec; --muted:#93a3a6; --line:#2a3a3f;
+  --pin:#3fbf8f; --pin-ink:#06261b; --pin-soft:#163a2f; --gps:#f0a638; --gps-soft:#3a2a10;
+  --danger:#ff8a80; --focus:#7aa7ff; color-scheme:dark }}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink)}
+body{font-family:var(--body);font-size:16px;line-height:1.5;padding-top:env(safe-area-inset-top,0px)}
+h1,h2{font-family:var(--display);margin:0;line-height:1.1;text-wrap:balance}
+p{margin:0}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 420px;height:100%}
+#map{height:100%;min-height:320px;background:var(--line)}
+.side{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--bg)}
+.top{padding:16px max(16px,env(safe-area-inset-right,0px)) 12px 16px;display:grid;gap:12px;border-bottom:1px solid var(--line)}
+.titlerow{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
+.scroll{overflow-y:auto;padding:12px max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) 16px;display:grid;gap:14px;align-content:start}
+.label{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+button,.btn{font:inherit;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 13px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;line-height:1.2}
+button:hover,.btn:hover{border-color:var(--pin)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.primary{background:var(--pin);color:var(--pin-ink);border-color:var(--pin)}
+.pickrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pickrow input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.hint{font-size:.85rem;color:var(--muted)}
+.notice{border:1px solid var(--gps);background:var(--gps-soft);border-radius:10px;padding:10px 12px;font-size:.9rem}
+.photos{display:flex;gap:8px;overflow-x:auto}
+.photo{flex:0 0 84px;display:grid;gap:4px;font-size:.72rem}
+.photo img{width:84px;height:112px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid var(--line);background:var(--surface);display:block}
+.st{color:var(--muted);line-height:1.25}
+.st.err{color:var(--danger)}
+.st.busy::before{content:"";display:inline-block;width:.7em;height:.7em;border:2px solid var(--pin);border-right-color:transparent;border-radius:50%;margin-right:4px;vertical-align:-1px;animation:spin .8s linear infinite}
+.photo button{padding:3px 6px;font-size:.72rem}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.st.busy::before{animation:none}}
+.summary{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.count{font-family:var(--display);font-size:1.4rem;font-weight:800;font-variant-numeric:tabular-nums}
+.count small{font-family:var(--body);font-size:.85rem;font-weight:400;color:var(--muted);margin-left:6px}
+.actions,.routes{display:flex;flex-wrap:wrap;gap:6px}
+.actions button{padding:7px 10px;font-size:.85rem}
+.routes .btn{background:var(--pin-soft);border-color:transparent;font-size:.85rem;padding:7px 10px}
+.stops{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.stop{display:grid;grid-template-columns:40px minmax(0,1fr);gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.stop.active{background:var(--pin-soft);margin:0 -8px;padding-inline:8px;border-radius:8px}
+.pinbadge{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pin);display:grid;place-items:center;margin:2px 0 0 4px;cursor:pointer;border:0;padding:0}
+.pinbadge span{transform:rotate(45deg);color:var(--pin-ink);font-weight:700;font-size:.8rem;font-variant-numeric:tabular-nums}
+.stop.gps .pinbadge{background:var(--gps)}
+.stop.missing .pinbadge{background:var(--muted)}
+.street{font-weight:700;overflow-wrap:anywhere;cursor:pointer}
+.city{color:var(--muted);font-size:.9rem}
+.meta{font-size:.75rem;color:var(--muted)}
+.meta.err{color:var(--danger)}
+.row-actions{grid-column:2;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.row-actions .btn,.row-actions button{padding:5px 9px;font-size:.8rem}
+.edit{grid-column:2;display:grid;gap:6px}
+.edit .two{display:flex;gap:6px}
+input[type=text],input[type=password],input[type=number],select{font:inherit;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:0;width:100%}
+.edit input[type=number]{width:84px;flex:0 0 84px}
+form.add{display:flex;gap:6px}
+.empty{padding:20px 0;color:var(--muted);text-align:center;border-bottom:1px solid var(--line)}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);max-width:min(460px,calc(100vw - 32px));padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog form{display:grid;gap:12px}
+dialog label{display:grid;gap:4px;font-weight:700;font-size:.9rem}
+dialog .check{display:flex;gap:8px;align-items:center;font-weight:400}
+dialog .foot{display:flex;justify-content:flex-end;gap:8px}
+.mk{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pin);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.mk span{transform:rotate(45deg);color:var(--pin-ink);font:700 12px/1 var(--body)}
+.mk.gps{background:var(--gps)}
+.leaflet-container{font-family:var(--body)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:.9rem;z-index:2000}
+.routebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.routebar .primary{padding:9px 13px}
+.check.small{display:flex;gap:6px;align-items:center;font-size:.85rem;color:var(--muted);font-weight:400}
+.next{background:var(--pin-soft);border-color:transparent;justify-content:flex-start;width:100%}
+.stop.done{opacity:.6}
+.stop.done .street{text-decoration:line-through}
+.stop.done .pinbadge{background:var(--muted)}
+.note{font-size:.85rem;font-style:italic;color:var(--ink)}
+.mk.done{background:var(--muted)}
+dialog textarea{font:inherit;width:100%;min-height:180px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);resize:vertical}
+dialog h2{font-size:1.2rem}
+#manifestDlg{max-width:min(720px,calc(100vw - 32px));width:100%}
+.mwrap{max-height:60vh;overflow:auto}
+.mtable{width:100%;border-collapse:collapse;font-size:.9rem}
+.mtable th,.mtable td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+.mtable th{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.mtable td.num{font-weight:700;font-variant-numeric:tabular-nums;width:2.5em}
+.mtable td.box{width:3em;text-align:center;font-size:1.1rem}
+#manifestPrint{display:none}
+@media print{
+  body{padding:0;background:#fff;color:#000}
+  body > *:not(#manifestPrint){display:none!important}
+  #manifestPrint{display:block!important;font-family:var(--body)}
+  #manifestPrint h2{font-family:var(--display);margin:0 0 4px}
+  #manifestPrint .mtable th,#manifestPrint .mtable td{border-bottom:1px solid #999;color:#000}
+  #manifestPrint tr{break-inside:avoid}
+}
+@media (max-width:820px){
+  .app{display:block;height:auto}
+  #map{height:46vh}
+  .side{border-left:0;position:relative;z-index:2}
+  .top{padding-left:max(16px,env(safe-area-inset-left,0px))}
+  .scroll{overflow:visible;padding-left:max(16px,env(safe-area-inset-left,0px))}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="map" role="region" aria-label="Map of stops"></div>
+  <aside class="side">
+    <div class="top">
+      <div class="titlerow">
+        <h1>Snap to Map</h1>
+        <button id="settingsBtn" type="button" aria-label="Settings">Settings</button>
+      </div>
+      <div class="pickrow">
+        <label class="btn primary" for="files">Choose photos</label>
+        <input id="files" type="file" accept="image/*" multiple>
+        <button id="importBtn" type="button">Paste or import addresses</button>
+        <span class="hint" id="readerHint">Reading on this device</span>
+      </div>
+      <div id="notice" class="notice" hidden></div>
+      <div id="photos" class="photos" hidden></div>
+    </div>
+    <div class="scroll">
+      <div class="summary">
+        <div class="count" id="count">0<small>stops</small></div>
+        <div class="actions">
+          <button id="fitBtn" type="button">Show all</button>
+          <button id="copyBtn" type="button">Copy</button>
+          <button id="copyCsvBtn" type="button">Copy CSV</button>
+          <button id="csvBtn" type="button">CSV</button>
+          <button id="clearBtn" type="button">Clear</button>
+        </div>
+      </div>
+      <div style="display:grid;gap:8px">
+        <div class="label">Route</div>
+        <div class="routebar">
+          <button id="optimizeBtn" type="button" class="primary">Optimize route</button>
+          <button id="undoOptBtn" type="button" hidden>Undo</button>
+          <button id="manifestBtn" type="button">Driver manifest</button>
+          <label class="check small"><input id="roundTrip" type="checkbox"> Return to start</label>
+        </div>
+        <div class="hint" id="routeStats"></div>
+        <a id="nextStop" class="btn next" hidden target="_blank" rel="noopener"></a>
+      </div>
+      <div>
+        <div class="label" style="margin-bottom:6px">Directions in Google Maps</div>
+        <div class="routes" id="routes"></div>
+      </div>
+      <ul class="stops" id="stops"></ul>
+      <form class="add" id="addForm">
+        <input id="addInput" type="text" placeholder="Add an address: 20 Black Fox Way, Redwood City, CA" autocomplete="off">
+        <button type="submit">Add</button>
+      </form>
+    </div>
+  </aside>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2 style="font-size:1.2rem">Settings</h2>
+    <label>How to read photos
+      <select id="reader">
+        <option value="local">On this device (free, private, no stop numbers)</option>
+        <option value="claude">Claude API (most accurate, reads stop numbers)</option>
+      </select>
+    </label>
+    <div id="claudeFields" style="display:grid;gap:10px">
+      <label>Anthropic API key
+        <input id="apiKey" type="password" placeholder="sk-ant-..." autocomplete="off">
+      </label>
+      <label class="check"><input id="remember" type="checkbox"> Remember the key on this device</label>
+      <p class="hint">Photos are sent straight from your browser to Anthropic and billed to your key. Get a key at console.anthropic.com. Only use this on a page you host yourself.</p>
+    </div>
+    <p class="hint">Addresses are placed on the map with OpenStreetMap's free geocoder, about one per second.</p>
+    <div class="foot"><button value="close" class="primary">Done</button></div>
+  </form>
+</dialog>
+<dialog id="importDlg">
+  <form method="dialog">
+    <h2>Add many addresses</h2>
+    <label>Paste one address per line
+      <textarea id="bulkText" placeholder="300 Olive Hill Ln, Woodside, CA&#10;20 Black Fox Way, Redwood City, CA 94062&#10;14. 731 Lakemead Way, Redwood City, CA"></textarea>
+    </label>
+    <p class="hint">You can paste straight from a spreadsheet. A number at the start of a line, like "14.", becomes the stop number.</p>
+    <label>Or choose a CSV file
+      <input id="csvFile" type="file" accept=".csv,text/csv,text/plain">
+    </label>
+    <p class="hint">The file needs an Address column, or Street, City, State and ZIP columns. Stop, Note, Latitude and Longitude columns are used when present.</p>
+    <div class="foot"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Add addresses</button></div>
+  </form>
+</dialog>
+<dialog id="manifestDlg">
+  <form method="dialog" style="display:grid;gap:12px">
+    <div class="mwrap" id="manifestBody"></div>
+    <div class="foot">
+      <button type="button" id="manifestCopy">Copy as text</button>
+      <button type="button" id="manifestPrintBtn">Print</button>
+      <button value="close" class="primary">Close</button>
+    </div>
+  </form>
+</dialog>
+<div id="manifestPrint"></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+/* ---------- address parsing for on-device OCR text ---------- */
+const SUFFIX = "st|street|ave|avenue|av|rd|road|ln|lane|way|dr|drive|blvd|boulevard|ct|court|pl|place|cir|circle|ter|terrace|pkwy|parkway|hwy|highway|trl|trail|sq|square|loop|row|pt|point|xing|run|path|pike|aly|alley|plz|plaza|cv|cove|walk";
+const STATES = "AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR";
+const reCity = new RegExp(`^([A-Za-z][A-Za-z .'-]{1,40}?)\\s*,\\s*(${STATES})\\b\\.?\\s*(\\d{5}(?:-\\d{4})?)?`);
+const reStreet = new RegExp(`\\b(\\d{1,6}[A-Za-z]?(?:-\\d+)?\\s+(?:[NSEW]\\.?\\s+)?(?:[A-Za-z]|\\d+(?:st|nd|rd|th)\\b)[A-Za-z0-9.' -]*?\\b(?:${SUFFIX})\\b\\.?(?:\\s+(?:#|apt|unit|ste|suite)\\s*[A-Za-z0-9-]+)?)`, "i");
+const reStreetLoose = /\b(\d{1,6}[A-Za-z]?\s+(?:[A-Za-z]|\d+(?:st|nd|rd|th)\b)[A-Za-z0-9.' -]{2,40})/;
+const reOneLine = new RegExp(`^(.*?)\\s*,\\s*([A-Za-z][A-Za-z .'-]{1,40}?)\\s*,\\s*(${STATES})\\b\\.?\\s*(\\d{5}(?:-\\d{4})?)?`);
+function cleanStreet(s){ return s.replace(/\s+/g," ").replace(/(\s+[^A-Za-z0-9#]+|\s+[a-z]{1,2})+$/,"").trim(); }
+function stopPrefix(line, street){
+  const pre = line.slice(0, line.indexOf(street)).trim();
+  const m = pre.match(/^[(\[]?(\d{1,3})[)\].]?$/);
+  return m ? +m[1] : null;
+}
+function streetIn(line, strict){
+  const m = line.match(reStreet) || (!strict && line.match(reStreetLoose));
+  return m ? m[1] : null;
+}
+function parseAddresses(text){
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const out = [], used = new Set();
+  lines.forEach((line, i) => {
+    let m = line.match(reOneLine);
+    if (m) { const st = streetIn(m[1], false); if (st) { out.push({n: stopPrefix(line, st), street: cleanStreet(st), city: m[2].trim(), state: m[3], zip: m[4] || ""}); used.add(i); return; } }
+    m = line.match(reCity);
+    if (m && i > 0 && !used.has(i - 1)) {
+      for (const j of [i - 1, i - 2]) {
+        if (j < 0 || used.has(j)) continue;
+        const st = streetIn(lines[j], false);
+        if (st) { out.push({n: stopPrefix(lines[j], st), street: cleanStreet(st), city: m[1].trim(), state: m[2], zip: m[3] || ""}); used.add(j); used.add(i); return; }
+      }
+    }
+  });
+  lines.forEach((line, i) => {
+    if (used.has(i)) return;
+    const st = streetIn(line, true);
+    if (st) out.push({n: stopPrefix(line, st), street: cleanStreet(st), city: "", state: "", zip: ""});
+  });
+  return out;
+}
+
+/* ---------- state ---------- */
+const KEY = "snapmap.hosted.stops.v1", GEO = "snapmap.geocache.v1", CFG = "snapmap.settings.v1";
+const $ = id => document.getElementById(id);
+let stops = [], seq = 0, activeId = null;
+const store = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const cfg = Object.assign({reader: "local", apiKey: ""}, store.get(CFG, {}));
+let sessionKey = cfg.apiKey || "";
+const geoCache = store.get(GEO, {});
+
+function save(){ store.set(KEY, stops); }
+function load(){ stops = store.get(KEY, []); seq = stops.reduce((m, s) => Math.max(m, s.order || 0), 0); }
+
+const locality = s => [s.city, [s.state, s.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+const hasCoords = s => typeof s.lat === "number" && typeof s.lon === "number";
+const query = s => s.street ? [s.street, locality(s)].filter(Boolean).join(", ") : `${s.lat.toFixed(6)},${s.lon.toFixed(6)}`;
+const keyOf = s => s.street ? (s.street + "|" + (s.city || "")).toLowerCase().replace(/[^a-z0-9|]/g, "") : `gps${s.lat.toFixed(4)},${s.lon.toFixed(4)}`;
+const gmapsOne = s => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(hasCoords(s) && !s.street ? `${s.lat},${s.lon}` : query(s));
+const appleOne = s => s.street ? "https://maps.apple.com/?q=" + encodeURIComponent(query(s)) : `https://maps.apple.com/?ll=${s.lat},${s.lon}&q=Photo%20location`;
+function gmapsRoute(list){
+  if (list.length === 1) return gmapsOne(list[0]);
+  const q = list.map(query);
+  let u = "https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=" + encodeURIComponent(q[0]) + "&destination=" + encodeURIComponent(q[q.length - 1]);
+  if (q.length > 2) u += "&waypoints=" + encodeURIComponent(q.slice(1, -1).join("|"));
+  return u;
+}
+const sorted = () => [...stops].sort((a, b) => (a.n ?? 1e9) - (b.n ?? 1e9) || a.order - b.order);
+const labelOf = (s, i) => s.n != null ? String(s.n) : String(i + 1);
+
+function addStops(list){
+  const have = new Map(stops.map(s => [keyOf(s), s]));
+  let added = 0;
+  for (const s of list) {
+    const k = keyOf(s), old = have.get(k);
+    if (old) { if (old.n == null && s.n != null) old.n = s.n; continue; }
+    const st = {...s, id: "s" + Date.now().toString(36) + (++seq), order: seq};
+    if (hasCoords(st)) st.geo = "ok";
+    else if (st.kind !== "gps") st.geo = "pending";
+    stops.push(st); have.set(k, st); added++;
+    if (st.geo === "pending") geocodeLater(st.id);
+  }
+  save(); render();
+  return added;
+}
+
+/* ---------- map ---------- */
+const map = L.map("map", {zoomControl: true}).setView([39.5, -98.35], 4);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const markers = new Map();
+let fittedOnce = false;
+
+function drawMarkers(list){
+  layer.clearLayers(); markers.clear();
+  list.forEach((s, i) => {
+    if (!hasCoords(s)) return;
+    const icon = L.divIcon({className: "", html: `<div class="mk${s.kind === "gps" ? " gps" : ""}${s.done ? " done" : ""}"><span>${labelOf(s, i)}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 34], popupAnchor: [11, -30]});
+    const m = L.marker([s.lat, s.lon], {icon, title: s.street || "Photo location"});
+    const div = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = s.street || "Photo location";
+    div.append(b, document.createElement("br"), locality(s) || `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`);
+    m.bindPopup(div);
+    m.on("click", () => setActive(s.id, false));
+    m.addTo(layer); markers.set(s.id, m);
+  });
+  const line = list.filter(hasCoords).map(s => [s.lat, s.lon]);
+  if (line.length >= 2) {
+    if (cfg.roundTrip) line.push(line[0]);
+    const color = getComputedStyle(document.documentElement).getPropertyValue("--pin").trim() || "#0b6e4f";
+    L.polyline(line, {color, weight: 3, opacity: 0.7, dashArray: "6 6", interactive: false}).addTo(layer);
+  }
+}
+function fitAll(){
+  const pts = stops.filter(hasCoords).map(s => [s.lat, s.lon]);
+  if (!pts.length) return;
+  if (pts.length === 1) map.setView(pts[0], 15); else map.fitBounds(pts, {padding: [36, 36], maxZoom: 16});
+}
+function setActive(id, pan = true){
+  activeId = id;
+  document.querySelectorAll(".stop").forEach(li => li.classList.toggle("active", li.dataset.id === id));
+  const m = markers.get(id);
+  if (m && pan) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup(); if (innerWidth <= 820) $("map").scrollIntoView({behavior: "smooth"}); }
+  if (!pan) document.querySelector(`.stop[data-id="${id}"]`)?.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+
+/* ---------- geocoding: OpenStreetMap Nominatim, Photon as backup, one request per second ---------- */
+const geoQueue = []; let geoRunning = false;
+function geocodeLater(id){ geoQueue.push(id); if (!geoRunning) geoPump(); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function geoPump(){
+  geoRunning = true;
+  while (geoQueue.length) {
+    const s = stops.find(x => x.id === geoQueue[0]); geoQueue.shift();
+    if (!s || s.geo !== "pending") continue;
+    const q = query(s), ck = q.toLowerCase();
+    let hit = geoCache[ck], fetched = false;
+    if (hit === undefined) { hit = await geocode(s); fetched = true; if (hit !== "error") { geoCache[ck] = hit; store.set(GEO, geoCache); } }
+    if (hit && hit !== "error") { s.lat = hit.lat; s.lon = hit.lon; s.geo = "ok"; }
+    else s.geo = hit === "error" ? "error" : "missing";
+    save(); render();
+    if (!fittedOnce || geoQueue.length === 0) { fitAll(); fittedOnce = true; }
+    if (fetched) await sleep(1100);
+  }
+  geoRunning = false;
+}
+async function geocode(s){
+  try {
+    const p = new URLSearchParams({format: "jsonv2", limit: "1", addressdetails: "0"});
+    if (s.city || s.state) { p.set("street", s.street); if (s.city) p.set("city", s.city); if (s.state) p.set("state", s.state); if (s.zip) p.set("postalcode", s.zip); }
+    else p.set("q", s.street);
+    let r = await fetch("https://nominatim.openstreetmap.org/search?" + p, {headers: {"Accept": "application/json"}});
+    if (r.ok) { const j = await r.json(); if (j[0]) return {lat: +j[0].lat, lon: +j[0].lon}; }
+    r = await fetch("https://photon.komoot.io/api/?limit=1&q=" + encodeURIComponent(query(s)));
+    if (r.ok) { const j = await r.json(); const c = j.features?.[0]?.geometry?.coordinates; if (c) return {lat: c[1], lon: c[0]}; }
+    return null;
+  } catch { return "error"; }
+}
+
+/* ---------- list ---------- */
+function el(tag, attrs = {}, ...kids){
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+}
+let editing = null;
+function render(){
+  const list = sorted();
+  const placed = list.filter(hasCoords).length;
+  const delivered = list.filter(s => s.done).length;
+  $("count").replaceChildren(String(list.length), el("small", {}, list.length === 1 ? "stop" : "stops", list.length ? ` · ${placed} on map` : "", delivered ? ` · ${delivered} delivered` : ""));
+  const onMap = list.filter(hasCoords);
+  $("routeStats").textContent = onMap.length >= 2
+    ? `About ${pathMiles(onMap, cfg.roundTrip).toFixed(1)} mi in a straight line${cfg.roundTrip ? ", back to the start" : ""}. Roads add more. Optimizing starts from the current first stop.`
+    : "Add at least 3 stops on the map to optimize the route.";
+  const next = list.find(s => !s.done);
+  $("nextStop").hidden = !next || delivered === 0;
+  if (next) { $("nextStop").href = gmapsOne(next); $("nextStop").textContent = `Navigate to next stop: ${labelOf(next, list.indexOf(next))}. ${next.street || "Photo location"}`; }
+  $("optimizeBtn").disabled = onMap.length < 3;
+  $("manifestBtn").disabled = !list.length;
+  $("undoOptBtn").hidden = !undoOrder;
+  const ul = $("stops"); ul.replaceChildren();
+  if (!list.length) ul.append(el("li", {class: "empty"}, "No stops yet. Choose photos, or type an address below."));
+  list.forEach((s, i) => {
+    const cls = "stop" + (s.kind === "gps" ? " gps" : "") + (!hasCoords(s) ? " missing" : "") + (s.done ? " done" : "") + (s.id === activeId ? " active" : "");
+    const li = el("li", {class: cls, "data-id": s.id});
+    li.append(el("button", {class: "pinbadge", type: "button", "aria-label": "Show on map", onclick: () => setActive(s.id)}, el("span", {}, labelOf(s, i))));
+    if (editing === s.id) {
+      const num = el("input", {type: "number", min: "0", placeholder: "Stop", value: s.n ?? ""});
+      const street = el("input", {type: "text", value: s.street || "", placeholder: "Street"});
+      const loc = el("input", {type: "text", value: locality(s), placeholder: "City, ST ZIP"});
+      const note = el("input", {type: "text", value: s.note || "", placeholder: "Note for the driver, e.g. gate code"});
+      li.append(el("div", {class: "edit"},
+        el("div", {class: "two"}, num, street), loc, note,
+        el("div", {class: "two"},
+          el("button", {type: "button", class: "primary", onclick: () => {
+            const p = parseLocality(loc.value);
+            const before = query(s);
+            Object.assign(s, {street: street.value.trim(), ...p, n: num.value === "" ? null : +num.value, note: note.value.trim()});
+            if (s.street && query(s) !== before) { s.kind = s.kind === "gps" ? "manual" : s.kind; delete s.lat; delete s.lon; s.geo = "pending"; geocodeLater(s.id); }
+            editing = null; save(); render();
+          }}, "Save"),
+          el("button", {type: "button", onclick: () => { editing = null; render(); }}, "Cancel"))));
+    } else {
+      const status = s.kind === "gps" ? `Where ${s.source} was taken`
+        : s.geo === "pending" ? "Finding on map…"
+        : s.geo === "missing" ? "Not found on the map. Edit the address."
+        : s.geo === "error" ? "Couldn't reach the map service."
+        : s.kind === "manual" ? (s.source === "imported" ? "Imported" : "Typed in") : `From ${s.source}`;
+      li.append(el("div", {},
+        el("div", {class: "street", onclick: () => setActive(s.id)}, s.street || "Photo location"),
+        el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`)),
+        s.note ? el("div", {class: "note"}, s.note) : null,
+        el("div", {class: "meta" + (s.geo === "missing" || s.geo === "error" ? " err" : "")}, s.done ? "Delivered" : status)));
+      const acts = el("div", {class: "row-actions"},
+        el("a", {class: "btn", href: gmapsOne(s), target: "_blank", rel: "noopener"}, "Google"),
+        el("a", {class: "btn", href: appleOne(s), target: "_blank", rel: "noopener"}, "Apple"),
+        el("button", {type: "button", onclick: () => { s.done = !s.done; save(); render(); }}, s.done ? "Not delivered" : "Delivered"),
+        el("button", {type: "button", onclick: () => { editing = s.id; render(); }}, "Edit"),
+        el("button", {type: "button", "aria-label": "Remove", onclick: () => { stops = stops.filter(x => x.id !== s.id); save(); render(); }}, "Remove"));
+      if (s.geo === "error") acts.append(el("button", {type: "button", onclick: () => { s.geo = "pending"; geocodeLater(s.id); render(); }}, "Retry"));
+      li.append(acts);
+    }
+    ul.append(li);
+  });
+  const routes = $("routes"); routes.replaceChildren();
+  for (let i = 0; i < list.length; i += 10) {
+    const chunk = list.slice(i, i + 10), a = labelOf(chunk[0], i), b = labelOf(chunk[chunk.length - 1], i + chunk.length - 1);
+    routes.append(el("a", {class: "btn", href: gmapsRoute(chunk), target: "_blank", rel: "noopener"}, chunk.length === 1 ? `Stop ${a}` : `Stops ${a}–${b}`));
+  }
+  if (!list.length) routes.append(el("span", {class: "hint"}, "Appears once you have stops."));
+  for (const id of ["copyBtn", "copyCsvBtn", "csvBtn", "clearBtn", "fitBtn"]) $(id).disabled = !list.length;
+  drawMarkers(list);
+}
+function parseLocality(v){
+  const parts = v.split(",").map(x => x.trim()).filter(Boolean);
+  if (parts.length === 1) {
+    const one = parts[0].match(/^(.*?)[\s,]+([A-Za-z]{2})\s*(\d{5}(?:-\d{4})?)?$/);
+    if (one && one[1]) return {city: one[1].trim(), state: one[2].toUpperCase(), zip: one[3] || ""};
+  }
+  const city = parts[0] || "", rest = parts.slice(1).join(" ");
+  const m = rest.match(/^([A-Za-z]{2})\b\s*(\d{5}(?:-\d{4})?)?/);
+  return {city, state: m ? m[1].toUpperCase() : rest, zip: m?.[2] || ""};
+}
+
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2200); }
+function notice(text){ const n = $("notice"); n.textContent = text || ""; n.hidden = !text; }
+
+/* ---------- photo GPS (EXIF) ---------- */
+async function readGps(file){
+  try {
+    const v = new DataView(await file.slice(0, 512 * 1024).arrayBuffer());
+    if (v.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o + 10 < v.byteLength) {
+      const m = v.getUint16(o); if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) break;
+      const len = v.getUint16(o + 2);
+      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) return parseTiff(v, o + 10);
+      o += 2 + len;
+    }
+  } catch {}
+  return null;
+}
+function parseTiff(v, t){
+  const le = v.getUint16(t) === 0x4949, u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+  const ifd0 = t + u32(t + 4); let gps = null;
+  for (let i = 0, n = u16(ifd0); i < n; i++) { const e = ifd0 + 2 + i * 12; if (u16(e) === 0x8825) gps = t + u32(e + 8); }
+  if (!gps) return null;
+  const g = {};
+  for (let i = 0, n = u16(gps); i < n; i++) {
+    const e = gps + 2 + i * 12, tag = u16(e), type = u16(e + 2);
+    if (tag === 1 || tag === 3) g[tag] = String.fromCharCode(v.getUint8(e + 8));
+    else if ((tag === 2 || tag === 4) && type === 5) { const p = t + u32(e + 8), r = k => u32(p + k * 8) / u32(p + k * 8 + 4); g[tag] = r(0) + r(1) / 60 + r(2) / 3600; }
+  }
+  if (g[2] == null || g[4] == null) return null;
+  const lat = g[2] * (g[1] === "S" ? -1 : 1), lon = g[4] * (g[3] === "W" ? -1 : 1);
+  return isFinite(lat) && isFinite(lon) && (lat || lon) ? {lat, lon} : null;
+}
+
+/* ---------- image prep ---------- */
+async function decode(file){
+  try { return await createImageBitmap(file); } catch {}
+  return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+}
+function canvasOf(img, sx, sy, sw, sh, maxSide){
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const c = document.createElement("canvas"); c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+  c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+function thumbOf(img){
+  const c = canvasOf(img, 0, 0, img.width, Math.min(img.height, img.width * 1.4), 200);
+  return c.toDataURL("image/jpeg", 0.7);
+}
+/* Long screenshots are cut into overlapping slices so small text stays readable. */
+function slices(img, maxPieces){
+  const w = img.width, h = img.height;
+  const n = Math.max(1, Math.min(maxPieces, Math.ceil(h / (w * 1.5))));
+  const overlap = n > 1 ? Math.round(h * 0.04) : 0, step = h / n, out = [];
+  for (let p = 0; p < n; p++) {
+    const y0 = Math.max(0, Math.round(p * step - overlap)), y1 = Math.min(h, Math.round((p + 1) * step + overlap));
+    out.push(canvasOf(img, 0, y0, w, y1 - y0, 1568));
+  }
+  return out;
+}
+
+/* ---------- readers ---------- */
+let ocrWorker = null;
+async function readLocal(img, job){
+  if (!window.Tesseract) throw {code: "ocr_unavailable"};
+  if (!ocrWorker) {
+    setStatus(job, "Loading reader…", "busy");
+    ocrWorker = await Tesseract.createWorker("eng");
+  }
+  setStatus(job, "Reading", "busy");
+  const c = canvasOf(img, 0, 0, img.width, img.height, 3000);
+  const {data} = await ocrWorker.recognize(c);
+  return parseAddresses(data.text);
+}
+
+function promptFor(name, gps, pieces){
+  return `You are reading ${pieces > 1 ? `${pieces} slices (top to bottom, slightly overlapping) of one photo` : "one photo"} named "${name}" that a person picked so the addresses in it can be pinned on a map.
+List every distinct street address visible: delivery or route app lists, shipping labels, envelopes, signs, storefronts, house numbers with a visible street name.
+Join an address split across lines (street on one line, city and state on the next). If a stop or sequence number is shown beside an address, put it in "stop". Merge duplicates from overlapping slices. Copy text exactly as written; do not invent missing parts.${gps ? `\nThe photo's GPS position is ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}. Use it only to fill in a missing city and state when you are confident.` : ""}
+Reply with only JSON in this shape:
+{"addresses":[{"stop":13,"street":"300 Olive Hill Ln","city":"Woodside","state":"CA","zip":"","place":""}]}
+Use null for "stop" when there is none and "" for unknown fields. "place" is a business or building name if one is shown. If no address is visible, reply {"addresses":[]}.`;
+}
+async function readClaude(img, file, gps, job){
+  if (!sessionKey) throw {code: "no_key"};
+  setStatus(job, "Reading with Claude", "busy");
+  const parts = slices(img, 4).map(c => ({type: "image", source: {type: "base64", media_type: "image/jpeg", data: c.toDataURL("image/jpeg", 0.86).split(",")[1]}}));
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": sessionKey,
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "server-side-fallback-2026-07-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      output_config: {effort: "low"},
+      fallbacks: "default",
+      messages: [{role: "user", content: [...parts, {type: "text", text: promptFor(file.name, gps, parts.length)}]}],
+    }),
+  });
+  if (!res.ok) {
+    let msg = ""; try { msg = (await res.json()).error?.message || ""; } catch {}
+    throw {code: res.status === 401 ? "bad_key" : res.status === 429 ? "rate_limited" : "api_error", message: msg};
+  }
+  const data = await res.json();
+  if (data.stop_reason === "refusal") throw {code: "refused"};
+  const text = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+  const m = text.match(/\{[\s\S]*\}/);
+  const out = m ? JSON.parse(m[0]) : {addresses: []};
+  return (out.addresses || []).filter(a => a && String(a.street || "").trim()).map(a => ({
+    n: a.stop !== null && a.stop !== "" && Number.isFinite(+a.stop) ? +a.stop : null,
+    street: String(a.street).trim(), city: String(a.city || "").trim(), state: String(a.state || "").trim(),
+    zip: String(a.zip || "").trim(), place: String(a.place || "").trim(),
+  }));
+}
+
+/* ---------- photo queue ---------- */
+const queue = []; let running = false;
+function enqueue(file){
+  const card = el("div", {class: "photo"});
+  const img = el("img", {alt: file.name});
+  const st = el("div", {class: "st busy"}, "Waiting");
+  card.append(img, st);
+  $("photos").hidden = false; $("photos").append(card);
+  queue.push({file, img, st, card});
+  if (!running) pump();
+}
+async function pump(){ running = true; while (queue.length) await processOne(queue.shift()); running = false; }
+function setStatus(job, text, cls = ""){ job.st.className = "st " + cls; job.st.textContent = text; }
+function retryable(job, msg){
+  setStatus(job, msg, "err");
+  job.card.append(el("button", {type: "button", onclick: ev => { ev.currentTarget.remove(); queue.push(job); if (!running) pump(); }}, "Try again"));
+}
+async function processOne(job){
+  const {file} = job;
+  setStatus(job, "Opening", "busy");
+  const gps = await readGps(file);
+  let img;
+  try { img = await decode(file); job.img.src = thumbOf(img); }
+  catch { setStatus(job, "Couldn't open this image", "err"); return; }
+  let found = [];
+  try {
+    found = cfg.reader === "claude" ? await readClaude(img, file, gps, job) : await readLocal(img, job);
+  } catch (e) {
+    const code = e?.code;
+    if (code === "no_key" || code === "bad_key") { notice(code === "no_key" ? "Add your Anthropic API key in Settings, or switch to reading on this device." : "Anthropic didn't accept that API key. Check it in Settings."); return retryable(job, "Needs an API key"); }
+    if (code === "rate_limited") return retryable(job, "Busy right now. Try again in a minute.");
+    if (code === "refused") return retryable(job, "Claude declined to read this photo");
+    if (code === "ocr_unavailable") return retryable(job, "The reader didn't load. Check your connection.");
+    return retryable(job, "Couldn't read this photo");
+  }
+  found = found.map(a => ({...a, kind: "ocr", source: file.name}));
+  if (!found.length && gps) found = [{n: null, street: "", lat: gps.lat, lon: gps.lon, kind: "gps", source: file.name}];
+  if (!found.length) { setStatus(job, "No address found"); return; }
+  const added = addStops(found);
+  if (found[0].kind === "gps") fitAll();
+  const what = found[0].kind === "gps" ? "Pinned where taken" : `${found.length} address${found.length === 1 ? "" : "es"}`;
+  setStatus(job, added < found.length ? `${what} (${found.length - added} already listed)` : what);
+}
+
+/* ---------- route: distance, optimization, undo ---------- */
+let undoOrder = null;
+function miles(a, b){
+  const r = x => x * Math.PI / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.sqrt(h));
+}
+function pathMiles(list, round){
+  let d = 0;
+  for (let i = 1; i < list.length; i++) d += miles(list[i - 1], list[i]);
+  if (round && list.length > 1) d += miles(list[list.length - 1], list[0]);
+  return d;
+}
+/* Nearest neighbour from the first stop, then 2-opt until no swap shortens the route. The first stop stays first. */
+function optimizeOrder(pts, round){
+  const left = pts.slice(1), order = [pts[0]];
+  while (left.length) {
+    const last = order[order.length - 1];
+    let bi = 0, bd = Infinity;
+    left.forEach((p, i) => { const d = miles(last, p); if (d < bd) { bd = d; bi = i; } });
+    order.push(left.splice(bi, 1)[0]);
+  }
+  for (let pass = 0, improved = true; improved && pass < 100; pass++) {
+    improved = false;
+    for (let i = 1; i < order.length - 1; i++) {
+      for (let k = i + 1; k < order.length; k++) {
+        const a = order[i - 1], b = order[i], c = order[k];
+        const d = k + 1 < order.length ? order[k + 1] : (round ? order[0] : null);
+        const before = miles(a, b) + (d ? miles(c, d) : 0), after = miles(a, c) + (d ? miles(b, d) : 0);
+        if (after < before - 1e-9) { order.splice(i, k - i + 1, ...order.slice(i, k + 1).reverse()); improved = true; }
+      }
+    }
+  }
+  return order;
+}
+$("optimizeBtn").onclick = () => {
+  const list = sorted(), placed = list.filter(hasCoords);
+  if (placed.length < 3) return;
+  undoOrder = stops.map(s => [s.id, s.n]);
+  const before = pathMiles(placed, cfg.roundTrip);
+  const order = optimizeOrder(placed, cfg.roundTrip);
+  const after = pathMiles(order, cfg.roundTrip);
+  order.forEach((s, i) => { s.n = i + 1; });
+  list.filter(s => !hasCoords(s)).forEach((s, i) => { s.n = order.length + i + 1; });
+  save(); render(); fitAll();
+  toast(before - after > 0.05 ? `Route is about ${(before - after).toFixed(1)} mi shorter` : "This order was already the shortest found");
+};
+$("undoOptBtn").onclick = () => {
+  if (!undoOrder) return;
+  const prev = new Map(undoOrder);
+  for (const s of stops) if (prev.has(s.id)) s.n = prev.get(s.id);
+  undoOrder = null; save(); render(); toast("Previous order restored");
+};
+$("roundTrip").onchange = e => { cfg.roundTrip = e.target.checked; store.set(CFG, cfg); render(); };
+
+/* ---------- driver manifest ---------- */
+const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function manifestHTML(){
+  const list = sorted(), onMap = list.filter(hasCoords);
+  const date = new Date().toLocaleDateString(undefined, {weekday: "long", month: "long", day: "numeric", year: "numeric"});
+  const dist = onMap.length >= 2 ? ` · about ${pathMiles(onMap, cfg.roundTrip).toFixed(1)} mi straight-line` : "";
+  const rows = list.map((s, i) => `<tr><td class="num">${esc(labelOf(s, i))}</td><td><b>${esc(s.street || "Photo location")}</b><br>${esc(s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`)}</td><td>${esc(s.note || "")}</td><td class="box">${s.done ? "✓" : "☐"}</td></tr>`).join("");
+  return `<h2>Driver manifest</h2><p class="hint" style="margin-bottom:10px">${esc(date)} · ${list.length} stop${list.length === 1 ? "" : "s"}${dist}${cfg.roundTrip ? ", round trip" : ""}</p>
+<table class="mtable"><thead><tr><th>Stop</th><th>Address</th><th>Note</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function manifestText(){
+  return sorted().map((s, i) => `${labelOf(s, i)}. ${query(s)}${s.note ? ` (${s.note})` : ""}${s.done ? " [delivered]" : ""}`).join("\n");
+}
+$("manifestBtn").onclick = () => { $("manifestBody").innerHTML = manifestHTML(); $("manifestDlg").showModal(); };
+$("manifestPrintBtn").onclick = () => { $("manifestPrint").innerHTML = manifestHTML(); window.print(); };
+$("manifestCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(manifestText()); toast("Manifest copied"); } catch { toast("Copy isn't allowed here"); }
+};
+
+/* ---------- bulk import: pasted lines or a CSV file ---------- */
+function parseLine(raw){
+  let line = String(raw || "").replace(/\t+/g, ", ").replace(/\s+/g, " ").trim().replace(/^[,\s]+|[,\s]+$/g, "");
+  if (!line) return null;
+  let n = null;
+  const m = line.match(/^#?(\d{1,3})(?:[.):\]]\s*|,\s*(?=\d))(.+)$/);
+  if (m) { n = +m[1]; line = m[2].trim(); }
+  const i = line.indexOf(",");
+  const street = (i < 0 ? line : line.slice(0, i)).trim();
+  if (!/\d/.test(street)) return null;
+  return {n, street, ...(i < 0 ? {city: "", state: "", zip: ""} : parseLocality(line.slice(i + 1))), kind: "manual", source: "imported"};
+}
+function parseCSV(text){
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(f); f = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += ch;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim()));
+}
+function stopsFromCSV(text){
+  const rows = parseCSV(text);
+  if (!rows.length) return {found: [], skipped: 0};
+  const h = rows[0].map(c => c.trim().toLowerCase());
+  const exact = (...names) => h.findIndex(x => names.includes(x));
+  const has = (...names) => h.findIndex(x => names.some(nm => x.includes(nm)));
+  const cStreet = has("street", "address 1", "address1", "address line 1"), cAddr = exact("address", "full address", "location", "destination");
+  const cCity = has("city", "town"), cState = exact("state", "st", "province", "region"), cZip = has("zip", "postal", "postcode");
+  const cStop = exact("stop", "stop #", "stop number", "#", "seq", "sequence"), cNote = has("note", "instruction", "comment");
+  const cLat = exact("latitude", "lat"), cLon = exact("longitude", "lon", "lng"), cDone = exact("delivered", "done", "status");
+  const header = cStreet >= 0 || cAddr >= 0;
+  const cell = (r, c) => c >= 0 ? String(r[c] || "").trim() : "";
+  let skipped = 0;
+  const found = (header ? rows.slice(1) : rows).map(r => {
+    let s;
+    if (header && cStreet >= 0 && cCity >= 0) {
+      s = {n: null, street: cell(r, cStreet), city: cell(r, cCity), state: cell(r, cState), zip: cell(r, cZip), kind: "manual", source: "imported"};
+      if (!s.street) s = null;
+    } else {
+      s = parseLine(header ? [cell(r, cAddr), cell(r, cCity), [cell(r, cState), cell(r, cZip)].filter(Boolean).join(" ")].filter(Boolean).join(", ") : r.join(", "));
+    }
+    if (!s) { skipped++; return null; }
+    if (/^\d+$/.test(cell(r, cStop))) s.n = +cell(r, cStop);
+    if (cell(r, cNote)) s.note = cell(r, cNote);
+    if (/^(yes|y|true|1|done|delivered|x|✓)$/i.test(cell(r, cDone))) s.done = true;
+    const lat = parseFloat(cell(r, cLat)), lon = parseFloat(cell(r, cLon));
+    if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)) { s.lat = lat; s.lon = lon; }
+    return s;
+  }).filter(Boolean);
+  return {found, skipped};
+}
+function finishImport(found, skipped){
+  if (!found.length) { toast(skipped ? "No addresses found. Each line needs a street number." : "Nothing to add"); return; }
+  const added = addStops(found);
+  const dupes = found.length - added;
+  toast(`Added ${added} stop${added === 1 ? "" : "s"}` + (dupes ? `, ${dupes} already listed` : "") + (skipped ? `, ${skipped} line${skipped === 1 ? "" : "s"} skipped` : ""));
+  fittedOnce = false;
+  fitAll();
+}
+$("importBtn").onclick = () => { $("bulkText").value = ""; $("csvFile").value = ""; $("importDlg").showModal(); };
+$("importDlg").addEventListener("close", () => {
+  if ($("importDlg").returnValue !== "ok") return;
+  const lines = $("bulkText").value.split(/\r?\n/).filter(l => l.trim());
+  const parsed = lines.map(parseLine);
+  finishImport(parsed.filter(Boolean), parsed.filter(x => !x).length);
+});
+$("csvFile").addEventListener("change", async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const {found, skipped} = stopsFromCSV(await file.text());
+  $("importDlg").close("csv");
+  finishImport(found, skipped);
+});
+
+/* ---------- settings ---------- */
+function syncSettings(){
+  $("reader").value = cfg.reader; $("apiKey").value = sessionKey; $("remember").checked = !!cfg.apiKey;
+  $("claudeFields").hidden = cfg.reader !== "claude";
+  $("readerHint").textContent = cfg.reader === "claude" ? "Reading with Claude" : "Reading on this device";
+}
+$("settingsBtn").onclick = () => { syncSettings(); $("settings").showModal(); };
+$("reader").onchange = () => { $("claudeFields").hidden = $("reader").value !== "claude"; };
+$("settings").addEventListener("close", () => {
+  cfg.reader = $("reader").value;
+  sessionKey = $("apiKey").value.trim();
+  cfg.apiKey = $("remember").checked ? sessionKey : "";
+  store.set(CFG, cfg); syncSettings(); notice("");
+});
+
+/* ---------- wiring ---------- */
+$("files").addEventListener("change", e => { const files = [...e.target.files]; e.target.value = ""; for (const f of files) enqueue(f); });
+$("fitBtn").onclick = fitAll;
+$("clearBtn").onclick = () => {
+  const b = $("clearBtn");
+  if (b.dataset.armed) { stops = []; save(); render(); b.textContent = "Clear"; delete b.dataset.armed; return; }
+  b.dataset.armed = "1"; b.textContent = "Tap to confirm";
+  setTimeout(() => { b.textContent = "Clear"; delete b.dataset.armed; }, 3000);
+};
+$("addForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = $("addInput").value.trim(); if (!v) return;
+  const i = v.indexOf(",");
+  const street = i < 0 ? v : v.slice(0, i).trim();
+  addStops([{n: null, street, ...(i < 0 ? {city: "", state: "", zip: ""} : parseLocality(v.slice(i + 1))), kind: "manual", source: "typed"}]);
+  $("addInput").value = "";
+});
+$("copyBtn").onclick = async () => {
+  const text = sorted().map((s, i) => `${labelOf(s, i)}. ${query(s)}`).join("\n");
+  try { await navigator.clipboard.writeText(text); toast("List copied"); } catch { toast("Copy isn't allowed here"); }
+};
+function csvText(){
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Stop", "Address", "Street", "City", "State", "ZIP", "Latitude", "Longitude", "Note", "Delivered", "Source"]];
+  sorted().forEach((s, i) => rows.push([labelOf(s, i), query(s), s.street, s.city, s.state, s.zip, s.lat ?? "", s.lon ?? "", s.note || "", s.done ? "yes" : "", s.source]));
+  return rows.map(r => r.map(q).join(",")).join("\r\n");
+}
+$("copyCsvBtn").onclick = async () => {
+  try { await navigator.clipboard.writeText(csvText()); toast("CSV copied"); } catch { toast("Copy isn't allowed here"); }
+};
+$("csvBtn").onclick = () => {
+  const blob = new Blob([csvText()], {type: "text/csv"});
+  const a = el("a", {href: URL.createObjectURL(blob), download: "snap-to-map-stops.csv"});
+  document.body.append(a); a.click(); a.remove();
+};
+
+load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; render(); fitAll();
+for (const s of stops) if (s.geo === "pending") geocodeLater(s.id);
+</script>
+</body>
+</html>

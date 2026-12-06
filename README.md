@@ -1,0 +1,65 @@
+# Snap to Map (self-hosted)
+
+Pick photos or route screenshots from your library. The app reads the addresses, pins them on a map, and gives you Google Maps and Apple Maps links for each stop.
+
+It is a static site: four files and no server code, build step or account.
+
+| File | What it is |
+|---|---|
+| `index.html` | The whole app |
+| `manifest.webmanifest`, `icon-180.png`, `icon-512.png` | Lets you add it to your home screen like an app |
+
+## Put it online (pick one)
+
+**Netlify Drop (quickest, no account needed to try it)**
+1. Unzip `snap-to-map.zip`.
+2. Go to app.netlify.com/drop and drag the unzipped folder onto the page.
+3. Open the link it gives you.
+
+**GitHub Pages**
+1. Create a new repository and upload the four files to it.
+2. In the repository, go to Settings > Pages, set Source to "Deploy from a branch", choose `main` and `/ (root)`, and save.
+3. Your app will be at `https://<your-username>.github.io/<repo-name>/` after a minute.
+
+**Cloudflare Pages** works the same way: create a project and upload the folder.
+
+Any web host that serves plain files works. Use the `https://` address it gives you.
+
+## Put it on your iPhone home screen
+
+Open your link in Safari, tap Share, then **Add to Home Screen**. It opens full screen like an app.
+
+## How photos are read
+
+Open **Settings** to choose:
+
+- **On this device (default).** Free, and photos never leave your phone. It reads street addresses well, but it can't read the circled stop numbers in delivery apps, so stops are numbered in the order they were found. You can tap **Edit** on any stop to set its number.
+- **Claude API.** More accurate, and it reads stop numbers, labels, signs and handwriting. Paste an Anthropic API key from console.anthropic.com. Photos go straight from your browser to Anthropic and are billed to your key. The key stays in your browser, and it is saved only if you tick "Remember". Only enter a key on a copy you host yourself.
+
+Photos with location data and no readable address are pinned where they were taken. Some iPhone photo pickers remove location from photos, so this only works when location is kept.
+
+## The map
+
+The map uses OpenStreetMap, and addresses are found with OpenStreetMap's free geocoder (Nominatim, with Photon as a backup). That service allows about one lookup per second, so a 60-stop route takes about a minute to fill in. Results are remembered on your device, so the same address is never looked up twice. It's meant for personal use, not for hundreds of people at once.
+
+If a stop can't be found, it shows "Not found on the map". Tap **Edit**, fix the address, and save.
+
+## Planning a route
+
+These features cover what RouteAtlas does: bulk import, routes with 60+ stops, route optimization and driver manifests.
+
+- **Paste or import addresses** adds many stops at once. Paste one address per line (straight from a spreadsheet works), or choose a CSV file with an Address column, or Street, City, State and ZIP columns. Stop, Note, Latitude, Longitude and Delivered columns are used when present, and stops that already have coordinates skip the map lookup. A CSV saved from this app imports back exactly.
+- **Optimize route** puts the stops in the shortest order it can find, starting from the current first stop, and renumbers them. It works on straight-line distance, so real driving distance is a bit longer. Tick **Return to start** for a round trip. **Undo** puts the previous order back.
+- The map draws a dashed line through the stops in order, and the panel shows the total distance.
+- **Driver manifest** shows a numbered list of stops with notes and a check box for each one. **Print** prints it, and **Copy as text** copies it.
+- **Delivered** on each stop crosses it off and greys out its pin. **Navigate to next stop** then opens the next stop that hasn't been delivered.
+- **Edit** on a stop also takes a note for the driver, such as a gate code.
+
+## Other buttons
+
+- **Stops 1–10, 11–20…** open Google Maps directions through those stops in order.
+- **CSV** downloads every stop, including notes and what's been delivered. You can import it into Google My Maps to see all the stops on one shared map.
+- **Copy** copies the numbered list of addresses.
+- **Copy CSV** copies the same data as the CSV file, ready to paste into a spreadsheet.
+
+Your stops are saved in your browser on this device only.
