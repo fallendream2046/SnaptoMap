@@ -32,6 +32,7 @@
   --danger:#ff8a80; --focus:#7aa7ff; --glass:rgba(23,34,38,.86); --shadow:0 8px 28px rgba(0,0,0,.45); color-scheme:dark }}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.vh{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--ink)}
 body{font-family:var(--body);font-size:16px;line-height:1.5;padding-top:env(safe-area-inset-top,0px)}
 h1,h2{font-family:var(--display);margin:0;line-height:1.1;text-wrap:balance}
@@ -156,7 +157,7 @@ dialog h2{font-size:1.2rem}
 </head>
 <body>
 <div id="map" role="region" aria-label="Map of stops"></div>
-<input id="files" type="file" accept="image/*" multiple hidden>
+<input id="files" class="vh" type="file" accept="image/*" multiple>
 
 <header class="topbar glass" id="topbar">
   <h1 class="brand">Snap to Map</h1>
@@ -271,7 +272,6 @@ dialog h2{font-size:1.2rem}
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 /* ---------- address parsing for on-device OCR text ---------- */
 const SUFFIX = "st|street|ave|avenue|av|rd|road|ln|lane|way|dr|drive|blvd|boulevard|ct|court|pl|place|cir|circle|ter|terrace|pkwy|parkway|hwy|highway|trl|trail|sq|square|loop|row|pt|point|xing|run|path|pike|aly|alley|plz|plaza|cv|cove|walk";
@@ -599,15 +599,53 @@ function slices(img, maxPieces){
 }
 
 /* ---------- readers ---------- */
-let ocrWorker = null;
+let ocrWorker = null, ocrJob = null, ocrScript = null;
+const OCR_CDNS = ["https://cdn.jsdelivr.net/npm/", "https://unpkg.com/"];
+function loadScript(src){
+  return new Promise((res, rej) => { const t = document.createElement("script"); t.src = src; t.onload = res; t.onerror = () => { t.remove(); rej(); }; document.head.append(t); });
+}
+// Fetch the reader's script, trying a second CDN if the first one fails.
+function loadOcrScript(){
+  return ocrScript ||= (async () => {
+    for (const cdn of OCR_CDNS) { try { await loadScript(cdn + "tesseract.js@5.1.1/dist/tesseract.min.js"); return cdn; } catch {} }
+    ocrScript = null; throw {code: "ocr_unavailable"};
+  })();
+}
+// Start the reader from one CDN. Gives up if it makes no progress for 40 seconds,
+// because tesseract.js waits forever when its language file can't be fetched.
+function startWorker(cdn){
+  return new Promise((res, rej) => {
+    let w = null, dead = false, timer;
+    const fail = () => { if (dead) return; dead = true; clearTimeout(timer); try { w?.terminate(); } catch {} rej({code: "ocr_unavailable"}); };
+    const poke = () => { clearTimeout(timer); timer = setTimeout(fail, 40000); };
+    poke();
+    Tesseract.createWorker("eng", 1, {
+      workerPath: cdn + "tesseract.js@5.1.1/dist/worker.min.js",
+      corePath: cdn + "tesseract.js-core@5.1.1",
+      langPath: cdn + "@tesseract.js-data/eng/4.0.0_best_int",
+      errorHandler: fail,
+      logger: m => {
+        poke();
+        if (ocrJob && /loading|initializ/i.test(m.status) && m.progress < 1) setStatus(ocrJob, `Loading reader ${Math.round(m.progress * 100)}%`, "busy");
+      },
+    }).then(x => { w = x; if (dead) { try { x.terminate(); } catch {} return; } dead = true; clearTimeout(timer); res(x); }, fail);
+  });
+}
 async function readLocal(img, job){
-  if (!window.Tesseract) throw {code: "ocr_unavailable"};
   if (!ocrWorker) {
     setStatus(job, "Loading reader…", "busy");
-    ocrWorker = await Tesseract.createWorker("eng");
+    const first = await loadOcrScript();
+    ocrJob = job;
+    try {
+      for (const cdn of [first, ...OCR_CDNS.filter(c => c !== first)]) {
+        try { ocrWorker = await startWorker(cdn); break; } catch {}
+      }
+    } finally { ocrJob = null; }
+    if (!ocrWorker) throw {code: "ocr_unavailable"};
   }
   setStatus(job, "Reading", "busy");
-  const c = canvasOf(img, 0, 0, img.width, img.height, 3000);
+  // 2200px is enough for screenshots and keeps phones from running out of memory.
+  const c = canvasOf(img, 0, 0, img.width, img.height, 2200);
   const {data} = await ocrWorker.recognize(c);
   return parseAddresses(data.text);
 }
@@ -690,7 +728,7 @@ async function processOne(job){
     if (code === "no_key" || code === "bad_key") { notice(code === "no_key" ? "Add your Anthropic API key in Settings, or switch to reading on this device." : "Anthropic didn't accept that API key. Check it in Settings."); return retryable(job, "Needs an API key"); }
     if (code === "rate_limited") return retryable(job, "Busy right now. Try again in a minute.");
     if (code === "refused") return retryable(job, "Claude declined to read this photo");
-    if (code === "ocr_unavailable") return retryable(job, "The reader didn't load. Check your connection.");
+    if (code === "ocr_unavailable") return retryable(job, "The reader didn't load. Check your connection and tap Try again.");
     return retryable(job, "Couldn't read this photo");
   }
   found = found.map(a => ({...a, kind: "ocr", source: file.name}));
@@ -862,6 +900,8 @@ function setMenu(open){
 }
 $("menuBtn").onclick = () => setMenu(!$("menu").classList.contains("open"));
 $("menu").addEventListener("click", e => {
+  // Clear asks for a second tap, so the menu stays open for it.
+  if (e.target.closest("#clearBtn")) return;
   if (e.target.closest("button, a, label.btn")) setTimeout(() => setMenu(false), 0);
 });
 document.addEventListener("pointerdown", e => {
@@ -935,9 +975,10 @@ $("files").addEventListener("change", e => { const files = [...e.target.files]; 
 $("fitBtn").onclick = fitAll;
 $("clearBtn").onclick = () => {
   const b = $("clearBtn");
-  if (b.dataset.armed) { stops = []; save(); render(); b.textContent = "Clear"; delete b.dataset.armed; return; }
-  b.dataset.armed = "1"; b.textContent = "Tap to confirm";
-  setTimeout(() => { b.textContent = "Clear"; delete b.dataset.armed; }, 3000);
+  clearTimeout(b._t);
+  if (b.dataset.armed) { stops = []; save(); render(); b.textContent = "Clear all stops"; delete b.dataset.armed; setMenu(false); toast("All stops cleared"); return; }
+  b.dataset.armed = "1"; b.textContent = "Tap again to clear";
+  b._t = setTimeout(() => { b.textContent = "Clear all stops"; delete b.dataset.armed; }, 4000);
 };
 $("addForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -967,6 +1008,7 @@ $("csvBtn").onclick = () => {
 };
 
 load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; setSheet(innerWidth >= 900 ? "half" : "peek"); render(); fitAll();
+addEventListener("load", () => setTimeout(() => loadOcrScript().catch(() => {}), 500));
 for (const s of stops) if (s.geo === "pending") geocodeLater(s.id);
 </script>
 </body>
