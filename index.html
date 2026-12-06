@@ -60,7 +60,7 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .sheethead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .sheethint{font-size:.8rem;color:var(--muted);white-space:nowrap}
 .sheetbody{overflow-y:auto;padding:0 16px 16px;display:grid;gap:12px;align-content:start;flex:1;min-height:0;overscroll-behavior:contain}
-.fab{position:fixed;z-index:999;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(var(--sheet-h) + 12px);width:46px;height:46px;border-radius:999px;justify-content:center;padding:0;font-size:1.2rem;transition:bottom .28s cubic-bezier(.2,.8,.2,1)}
+.fab{position:fixed;z-index:999;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(var(--sheet-h) + 12px);height:44px;border-radius:999px;justify-content:center;padding:0 16px;gap:6px;font-weight:700;font-size:.95rem;transition:bottom .28s cubic-bezier(.2,.8,.2,1)}
 .leaflet-bottom.leaflet-right{bottom:calc(var(--sheet-h) + 66px);transition:bottom .28s cubic-bezier(.2,.8,.2,1)}
 .leaflet-control-attribution{border-radius:6px 0 0 6px}
 @media (min-width:900px){
@@ -203,7 +203,7 @@ dialog h2{font-size:1.2rem}
   </div>
 </nav>
 
-<button id="fitBtn" class="fab glass" type="button" aria-label="Show all stops" title="Show all stops">⤢</button>
+<button id="fitBtn" class="fab glass" type="button" aria-label="Fit all stops on the map" title="Fit all stops on the map"><span aria-hidden="true">⤢</span> Fit all</button>
 
 <section class="sheet glass" id="sheet" aria-label="Stops">
   <div class="grab" id="grab" role="button" tabindex="0" aria-label="Show or hide the stop list">
@@ -298,7 +298,7 @@ function streetIn(line, strict){
   const m = line.match(reStreet) || (!strict && line.match(reStreetLoose));
   return m ? m[1] : null;
 }
-function parseAddresses(text){
+function parseAddresses(text, keepLines){
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const out = [], used = new Set();
   lines.forEach((line, i) => {
@@ -323,8 +323,11 @@ function parseAddresses(text){
   for (const a of out) {
     const i = a.line;
     if (a.n == null && i > 0 && !used.has(i - 1)) { const n = stopNumber(lines[i - 1]); if (n != null) a.n = n; }
-    delete a.line;
   }
+  return keepLines ? {out, lines} : finishAddresses(out);
+}
+function finishAddresses(out){
+  for (const a of out) delete a.line;
   fixNumbering(out);
   fillCities(out);
   return out;
@@ -433,7 +436,10 @@ function addStops(list){
 }
 
 /* ---------- map ---------- */
-const map = L.map("map", {zoomControl: false}).setView([39.5, -98.35], 4);
+// Home area: the San Francisco Bay Area. The map opens here, and address lookups prefer it.
+const HOME = L.latLngBounds([37.15, -122.62], [38.32, -121.60]);
+const HOME_BOX = "-122.62,38.32,-121.60,37.15";
+const map = L.map("map", {zoomControl: false}).fitBounds(HOME);
 L.control.zoom({position: "bottomright"}).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -475,7 +481,8 @@ function centerOn(latlng, zoom){
 }
 function fitAll(){
   const pts = stops.filter(hasCoords).map(s => [s.lat, s.lon]);
-  if (!pts.length) return;
+  const v0 = visibleArea();
+  if (!pts.length) return map.fitBounds(HOME, {paddingTopLeft: [v0.left + 12, v0.top + 12], paddingBottomRight: [innerWidth - v0.right + 12, innerHeight - v0.bottom + 12]});
   if (pts.length === 1) return centerOn(L.latLng(pts[0]), 15);
   const v = visibleArea();
   map.fitBounds(pts, {paddingTopLeft: [v.left + 24, v.top + 24], paddingBottomRight: [innerWidth - v.right + 24, innerHeight - v.bottom + 24], maxZoom: 16});
@@ -510,12 +517,13 @@ async function geoPump(){
 }
 async function geocode(s){
   try {
-    const p = new URLSearchParams({format: "jsonv2", limit: "1", addressdetails: "0"});
+    // Prefer results in the Bay Area; a street with no city is looked for only there.
+    const p = new URLSearchParams({format: "jsonv2", limit: "1", addressdetails: "0", viewbox: HOME_BOX, countrycodes: "us"});
     if (s.city || s.state) { p.set("street", s.street); if (s.city) p.set("city", s.city); if (s.state) p.set("state", s.state); if (s.zip) p.set("postalcode", s.zip); }
-    else p.set("q", s.street);
+    else { p.set("q", s.street); p.set("bounded", "1"); }
     let r = await fetch("https://nominatim.openstreetmap.org/search?" + p, {headers: {"Accept": "application/json"}});
     if (r.ok) { const j = await r.json(); if (j[0]) return {lat: +j[0].lat, lon: +j[0].lon}; }
-    r = await fetch("https://photon.komoot.io/api/?limit=1&q=" + encodeURIComponent(query(s)));
+    r = await fetch("https://photon.komoot.io/api/?limit=1&lat=37.7&lon=-122.2&q=" + encodeURIComponent(query(s)));
     if (r.ok) { const j = await r.json(); const c = j.features?.[0]?.geometry?.coordinates; if (c) return {lat: c[1], lon: c[0]}; }
     return null;
   } catch { return "error"; }
@@ -596,7 +604,7 @@ function render(){
     routes.append(el("a", {class: "btn", href: gmapsRoute(chunk), target: "_blank", rel: "noopener"}, chunk.length === 1 ? `Stop ${a}` : `Stops ${a}–${b}`));
   }
   if (!list.length) routes.append(el("span", {class: "hint"}, "Appears once you have stops."));
-  for (const id of ["copyBtn", "copyCsvBtn", "csvBtn", "clearBtn", "fitBtn"]) $(id).disabled = !list.length;
+  for (const id of ["copyBtn", "copyCsvBtn", "csvBtn", "clearBtn"]) $(id).disabled = !list.length;
   drawMarkers(list);
 }
 function parseLocality(v){
@@ -736,8 +744,128 @@ async function readLocal(img, job){
   }
   setStatus(job, "Reading", "busy");
   const c = ocrCanvas(img);
-  const {data} = await ocrWorker.recognize(c);
-  return parseAddresses(data.text);
+  const {data} = await ocrWorker.recognize(c, {}, {text: true, blocks: true, hocr: false, tsv: false});
+  const {out, lines} = parseAddresses(data.text, true);
+  try {
+    if (out.length) { setStatus(job, "Checking stop numbers", "busy"); await readBadges(out, lines, data, c); }
+  } catch (e) { console.warn("Stop number check failed", e); }
+  return finishAddresses(out);
+}
+
+/* ---------- second look at each stop number ----------
+   Route apps print the stop number in a coloured circle or badge left of the address,
+   which the page-wide read often gets wrong. For each address, find the badge next to
+   it, turn it into plain black digits on white, and read just that with digits only. */
+const norm = t => t.replace(/\s+/g, " ").trim();
+async function readBadges(out, lines, data, c){
+  const tl = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
+  const g = c.getContext("2d", {willReadFrequently: true});
+  const crops = [];
+  for (const a of out) {
+    const want = norm(lines[a.line] || "");
+    const line = tl.find(l => norm(l.text) === want) || tl.find(l => norm(l.text).includes(a.street));
+    if (!line) continue;
+    const first = a.street.split(" ")[0];
+    const word = line.words.find(w => w.text.includes(first)) || line.words[0];
+    const h = Math.max(8, line.bbox.y1 - line.bbox.y0);
+    const x1 = word.bbox.x0 - 2, y0 = Math.max(0, line.bbox.y0 - 1.5 * h), y1 = Math.min(c.height, line.bbox.y1 + 2 * h);
+    if (x1 < h * 0.6) continue;
+    const digits = badgeDigits(g, 0, Math.round(y0), Math.round(x1), Math.round(y1 - y0), line.bbox.y0 - y0, line.bbox.y1 - y0, h);
+    if (digits) crops.push({a, digits});
+  }
+  if (!crops.length) return;
+  await ocrWorker.setParameters({tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: "7"});
+  try {
+    for (const {a, digits} of crops) {
+      const {data: d} = await ocrWorker.recognize(digits, {}, {text: true, blocks: false, hocr: false, tsv: false});
+      const t = d.text.replace(/\D/g, "");
+      if (t && t.length <= 3 && d.confidence >= 55 && +t > 0) a.n = +t;
+    }
+  } finally {
+    await ocrWorker.setParameters({tessedit_char_whitelist: "", tessedit_pageseg_mode: "3"});
+  }
+}
+
+// Find the badge or number in a strip left of an address and return it as black
+// digits on white, or null. Works for light and dark screenshots and for numbers
+// printed in a circle as well as plain numbers.
+function badgeDigits(g, x, y, w, h, ly0, ly1, lh){
+  if (w < 4 || h < 4) return null;
+  const px = g.getImageData(x, y, w, h).data, N = w * h;
+  const lum = new Float32Array(N);
+  for (let i = 0; i < N; i++) lum[i] = px[i * 4];
+  // Background: the most common shade on the strip's edges.
+  const hist = new Uint32Array(52);
+  for (let i = 0; i < w; i++) { hist[lum[i] / 5 | 0]++; hist[lum[N - 1 - i] / 5 | 0]++; }
+  for (let j = 0; j < h; j++) { hist[lum[j * w] / 5 | 0]++; hist[lum[j * w + w - 1] / 5 | 0]++; }
+  const bg = hist.indexOf(Math.max(...hist)) * 5 + 2;
+  const ink = new Uint8Array(N);
+  for (let i = 0; i < N; i++) ink[i] = Math.abs(lum[i] - bg) > 40 ? 1 : 0;
+  // Connected shapes of ink; keep the one beside the address line.
+  const comp = new Int32Array(N).fill(-1), shapes = [];
+  for (let i = 0; i < N; i++) {
+    if (!ink[i] || comp[i] >= 0) continue;
+    const id = shapes.length, st = [i]; comp[i] = id;
+    const sh = {x0: w, y0: h, x1: 0, y1: 0, n: 0, px: []};
+    while (st.length) {
+      const k = st.pop(), kx = k % w, ky = k / w | 0;
+      sh.n++; sh.px.push(k);
+      if (kx < sh.x0) sh.x0 = kx; if (kx > sh.x1) sh.x1 = kx; if (ky < sh.y0) sh.y0 = ky; if (ky > sh.y1) sh.y1 = ky;
+      for (const nb of [k - 1, k + 1, k - w, k + w]) {
+        if (nb < 0 || nb >= N || comp[nb] >= 0 || !ink[nb]) continue;
+        if ((nb === k - 1 && kx === 0) || (nb === k + 1 && kx === w - 1)) continue;
+        comp[nb] = id; st.push(nb);
+      }
+    }
+    shapes.push(sh);
+  }
+  const mid = (ly0 + ly1) / 2;
+  const near = shapes.filter(s => s.n > 12 && s.y1 >= ly0 - lh * 0.3 && s.y0 <= ly1 + lh * 0.3 && (s.y1 - s.y0) < lh * 4 && (s.x1 - s.x0) < lh * 5);
+  if (!near.length) return null;
+  // The badge is the big solid shape; plain digits are several thin ones next to each other.
+  const badge = near.filter(s => { const bw = s.x1 - s.x0 + 1, bh = s.y1 - s.y0 + 1; return s.n / (bw * bh) > 0.4 && bw / bh >= 0.75 && bh > lh * 0.7; })
+    .sort((a, b) => Math.abs((a.y0 + a.y1) / 2 - mid) - Math.abs((b.y0 + b.y1) / 2 - mid) || b.n - a.n)[0];
+  let bx0, by0, bx1, by1; const mark = new Uint8Array(N);
+  if (badge) {
+    ({x0: bx0, y0: by0, x1: bx1, y1: by1} = badge);
+    // Badges are circles or pills: a rounded box whose corner radius is half its short
+    // side. The digits are the pixels well inside that shape that differ from its colour.
+    let sum = 0; for (const k of badge.px) sum += lum[k]; const bcol = sum / badge.n;
+    const bw0 = bx1 - bx0 + 1, bh0 = by1 - by0 + 1, rad = Math.min(bw0, bh0) / 2, edge = Math.max(2, Math.round(Math.min(bw0, bh0) * 0.08));
+    const inside = (xx, yy) => {
+      const cx = Math.min(Math.max(xx, bx0 + rad), bx1 - rad), cy = Math.min(Math.max(yy, by0 + rad), by1 - rad);
+      return Math.hypot(xx - cx, yy - cy) <= rad - edge;
+    };
+    let any = 0;
+    for (let yy = by0; yy <= by1; yy++) for (let xx = bx0; xx <= bx1; xx++) {
+      const k = yy * w + xx;
+      if (inside(xx, yy) && Math.abs(lum[k] - bcol) > 45) { mark[k] = 1; any++; }
+    }
+    if (any < 8) return null;
+  } else {
+    // Plain number: the ink shapes on the address line, closest to the address.
+    const row = near.filter(s => (s.y1 - s.y0) > lh * 0.4).sort((a, b) => b.x1 - a.x1);
+    if (!row.length) return null;
+    const keep = [row[0]];
+    for (const s of row.slice(1)) { if (keep[keep.length - 1].x0 - s.x1 < lh * 0.6 && keep.length < 3) keep.push(s); else break; }
+    bx0 = Math.min(...keep.map(s => s.x0)); bx1 = Math.max(...keep.map(s => s.x1));
+    by0 = Math.min(...keep.map(s => s.y0)); by1 = Math.max(...keep.map(s => s.y1));
+    for (const s of keep) for (const k of s.px) mark[k] = 1;
+  }
+  // Draw the digits black on white, padded and scaled to a comfortable height.
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, sc = Math.max(1, 64 / bh), pad = 24;
+  const small = document.createElement("canvas"); small.width = bw; small.height = bh;
+  const sg = small.getContext("2d"), im = sg.createImageData(bw, bh);
+  for (let yy = 0; yy < bh; yy++) for (let xx = 0; xx < bw; xx++) {
+    const v = mark[(yy + by0) * w + xx + bx0] ? 0 : 255, o = (yy * bw + xx) * 4;
+    im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255;
+  }
+  sg.putImageData(im, 0, 0);
+  const big = document.createElement("canvas");
+  big.width = Math.round(bw * sc) + pad * 2; big.height = Math.round(bh * sc) + pad * 2;
+  const bg2 = big.getContext("2d"); bg2.fillStyle = "#fff"; bg2.fillRect(0, 0, big.width, big.height);
+  bg2.drawImage(small, pad, pad, big.width - pad * 2, big.height - pad * 2);
+  return big;
 }
 
 function promptFor(name, gps, pieces){
