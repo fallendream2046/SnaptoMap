@@ -54,6 +54,12 @@ The map fills the whole screen. A small bar at the top shows the stop count, an 
 - A stop with no city takes the city, state and ZIP of the stop numbered before it, and says "(city from the stop before)". Tap **Edit** to change it.
 - Dark-mode screenshots are flipped to dark text on white before reading, which helps the reader a lot.
 
+## Chinese / 中文
+
+The app has a Simplified Chinese interface. It switches on by itself when your phone or browser is set to Chinese, and the **中文 / English** button in the ☰ menu switches back and forth. Your choice is remembered. Addresses, notes and the CSV export stay as they are.
+
+应用支持简体中文界面。手机或浏览器语言为中文时会自动使用中文，也可以在 ☰ 菜单中点“中文 / English”切换，选择会被记住。地址、备注和 CSV 导出内容保持原样。
+
 ## The map
 
 The map opens on the San Francisco Bay Area, and address lookups prefer results there. A street with no city is looked for only in the Bay Area. **Fit all** (bottom right) zooms to show every stop at any time, or back to the Bay Area when the list is empty.

@@ -199,6 +199,7 @@ dialog h2{font-size:1.2rem}
   </section>
   <div class="foot2">
     <button id="settingsBtn" type="button">Settings</button>
+    <button id="langBtn" type="button" lang="zh-Hans" aria-label="切换到中文">中文</button>
     <button id="clearBtn" type="button">Clear all stops</button>
   </div>
 </nav>
@@ -229,8 +230,8 @@ dialog h2{font-size:1.2rem}
     <h2 style="font-size:1.2rem">Settings</h2>
     <label>How to read photos
       <select id="reader">
-        <option value="local">On this device (free, private, no stop numbers)</option>
-        <option value="claude">Claude API (most accurate, reads stop numbers)</option>
+        <option value="local">On this device (free and private)</option>
+        <option value="claude">Claude API (most accurate)</option>
       </select>
     </label>
     <div id="claudeFields" style="display:grid;gap:10px">
@@ -598,9 +599,9 @@ function render(){
         : s.geo === "error" ? "Couldn't reach the map service."
         : s.kind === "manual" ? (s.source === "imported" ? "Imported" : "Typed in") : `From ${s.source}`;
       li.append(el("div", {},
-        el("div", {class: "street", onclick: () => setActive(s.id)}, s.street || "Photo location"),
+        el("div", {class: "street", "data-raw": "", onclick: () => setActive(s.id)}, s.street || "Photo location"),
         el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`) + (s.cityFrom ? " (city from the stop before)" : "")),
-        s.note ? el("div", {class: "note"}, s.note) : null,
+        s.note ? el("div", {class: "note", "data-raw": ""}, s.note) : null,
         el("div", {class: "meta" + (s.geo === "missing" || s.geo === "error" ? " err" : "")}, s.done ? "Delivered" : status)));
       const acts = el("div", {class: "row-actions"},
         el("a", {class: "btn", href: gmapsOne(s), target: "_blank", rel: "noopener"}, "Google"),
@@ -1120,11 +1121,11 @@ $("roundTrip").onchange = e => { cfg.roundTrip = e.target.checked; store.set(CFG
 const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 function manifestHTML(){
   const list = sorted(), onMap = list.filter(hasCoords);
-  const date = new Date().toLocaleDateString(undefined, {weekday: "long", month: "long", day: "numeric", year: "numeric"});
+  const date = new Date().toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, {weekday: "long", month: "long", day: "numeric", year: "numeric"});
   const dist = onMap.length >= 2 ? ` · about ${pathMiles(onMap, cfg.roundTrip).toFixed(1)} mi straight-line` : "";
   const rows = list.map((s, i) => `<tr><td class="num">${esc(labelOf(s, i))}</td><td><b>${esc(s.street || "Photo location")}</b><br>${esc(s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`)}</td><td>${esc(s.note || "")}</td><td class="box">${s.done ? "✓" : "☐"}</td></tr>`).join("");
   return `<h2>Driver manifest</h2><p class="hint" style="margin-bottom:10px">${esc(date)} · ${list.length} stop${list.length === 1 ? "" : "s"}${dist}${cfg.roundTrip ? ", round trip" : ""}</p>
-<table class="mtable"><thead><tr><th>Stop</th><th>Address</th><th>Note</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>`;
+<table class="mtable"><thead><tr><th>Stop #</th><th>Address</th><th>Note</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function manifestText(){
   return sorted().map((s, i) => `${labelOf(s, i)}. ${query(s)}${s.note ? ` (${s.note})` : ""}${s.done ? " [delivered]" : ""}`).join("\n");
@@ -1327,6 +1328,138 @@ $("csvBtn").onclick = () => {
   const a = el("a", {href: URL.createObjectURL(blob), download: "snap-to-map-stops.csv"});
   document.body.append(a); a.click(); a.remove();
 };
+
+
+/* ---------- Chinese interface ----------
+   The app is written in English. In Chinese mode, every piece of interface text that
+   appears on the page is swapped for its translation as it appears, so the rest of the
+   code doesn't need to know about languages. Addresses and notes are never touched,
+   because only whole, known interface phrases are translated. */
+const ZH = {
+  "Snap to Map": "拍照定位", "Add photos": "添加照片", "Menu": "菜单", "Map of stops": "站点地图",
+  "Add stops": "添加站点", "Choose photos": "选择照片", "Paste or import": "粘贴或导入",
+  "Reading on this device": "在本机识别", "Reading with Claude": "使用 Claude 识别",
+  "Route": "路线", "Optimize route": "优化路线", "Driver manifest": "司机清单", "Undo optimize": "撤销优化",
+  "Return to start": "返回起点", "Directions in Google Maps": "Google 地图导航", "Export": "导出",
+  "Copy list": "复制列表", "Copy CSV": "复制 CSV", "Download CSV": "下载 CSV", "Settings": "设置",
+  "Clear all stops": "清除所有站点", "Tap again to clear": "再点一次以清除", "All stops cleared": "已清除所有站点",
+  "Fit all": "全部显示", "Fit all stops on the map": "在地图上显示所有站点", "Stops": "站点",
+  "Show or hide the stop list": "显示或隐藏站点列表", "stop": "个站点", "stops": "个站点",
+  "Pull up for stops": "上拉查看站点", "Pull down for the map": "下拉查看地图",
+  "Add an address: 20 Black Fox Way, Redwood City, CA": "添加地址：20 Black Fox Way, Redwood City, CA", "Add": "添加",
+  "How to read photos": "照片识别方式", "On this device (free and private)": "在本机识别（免费、私密）",
+  "Claude API (most accurate)": "Claude API（最准确）", "Anthropic API key": "Anthropic API 密钥",
+  "Remember the key on this device": "在本机记住密钥",
+  "Photos are sent straight from your browser to Anthropic and billed to your key. Get a key at console.anthropic.com. Only use this on a page you host yourself.": "照片会直接从浏览器发送到 Anthropic，费用记在你的密钥上。密钥可在 console.anthropic.com 获取。请只在你自己托管的页面上使用。",
+  "Addresses are placed on the map with OpenStreetMap's free geocoder, about one per second.": "地址通过 OpenStreetMap 的免费地理编码服务定位，大约每秒一个。",
+  "Done": "完成", "Add many addresses": "批量添加地址", "Paste one address per line": "每行粘贴一个地址",
+  "You can paste straight from a spreadsheet. A number at the start of a line, like \"14.\", becomes the stop number.": "可以直接从表格粘贴。行首的数字（如“14.”）会作为站点编号。",
+  "Or choose a CSV file": "或选择 CSV 文件",
+  "The file needs an Address column, or Street, City, State and ZIP columns. Stop, Note, Latitude and Longitude columns are used when present.": "文件需要 Address 列，或 Street、City、State 和 ZIP 列。如有 Stop、Note、Latitude、Longitude 列也会使用。",
+  "Cancel": "取消", "Add addresses": "添加地址", "Copy as text": "复制为文本", "Print": "打印", "Close": "关闭",
+  "Add at least 3 stops on the map to optimize the route.": "地图上至少需要 3 个站点才能优化路线。",
+  "Appears once you have stops.": "添加站点后显示。",
+  "No stops yet. Choose photos, or type an address below.": "还没有站点。请选择照片，或在下方输入地址。",
+  "Show on map": "在地图上显示", "Google": "Google", "Apple": "Apple", "Delivered": "已送达", "Not delivered": "未送达",
+  "Edit": "编辑", "Remove": "删除", "Retry": "重试", "Save": "保存", "Stop": "站点编号", "Street": "街道",
+  "City, ST ZIP": "城市, 州 邮编", "Note for the driver, e.g. gate code": "给司机的备注，如门禁密码",
+  "Finding on map…": "正在地图上查找…", "Not found on the map. Edit the address.": "地图上找不到，请编辑地址。",
+  "Couldn't reach the map service.": "无法连接地图服务。", "Imported": "导入", "Typed in": "手动输入",
+  "Photo location": "照片拍摄位置", "Waiting": "等待中", "Opening": "正在打开", "Loading reader…": "正在加载识别器…",
+  "Reading": "正在识别", "Checking stop numbers": "正在核对站点编号", "Reading with Claude…": "正在使用 Claude 识别…",
+  "No address found": "未找到地址", "Couldn't open this image": "无法打开此图片", "Pinned where taken": "已标在拍摄地点",
+  "Try again": "重试", "Needs an API key": "需要 API 密钥", "Busy right now. Try again in a minute.": "服务繁忙，请稍后再试。",
+  "Claude declined to read this photo": "Claude 拒绝识别此照片", "Couldn't read this photo": "无法识别此照片",
+  "The reader didn't load. Check your connection and tap Try again.": "识别器未能加载。请检查网络后点“重试”。",
+  "Add your Anthropic API key in Settings, or switch to reading on this device.": "请在设置中添加 Anthropic API 密钥，或改为在本机识别。",
+  "Anthropic didn't accept that API key. Check it in Settings.": "Anthropic 不接受该 API 密钥，请在设置中检查。",
+  "CSV copied": "已复制 CSV", "List copied": "已复制列表", "Manifest copied": "已复制清单",
+  "Copy isn't allowed here": "此处不允许复制", "Previous order restored": "已恢复之前的顺序",
+  "This order was already the shortest found": "当前顺序已经是最短路线",
+  "No addresses found. Each line needs a street number.": "未找到地址。每行都需要门牌号。", "Nothing to add": "没有可添加的内容",
+  "Address": "地址", "Note": "备注", "Stop #": "编号",
+};
+const ZHP = [
+  [/^(\d+) stops?( · (\d+) done)?$/, (m) => `${m[1]} 个站点${m[2] ? ` · 已送达 ${m[3]}` : ""}`],
+  [/^ · (\d+) on map$/, m => ` · ${m[1]} 个在地图上`], [/^ · (\d+) delivered$/, m => ` · 已送达 ${m[1]}`],
+  [/^About ([\d.]+) mi in a straight line(, back to the start)?\. Roads add more\. Optimizing starts from the current first stop\.$/,
+    m => `直线距离约 ${m[1]} 英里${m[2] ? "（返回起点）" : ""}，实际道路会更远。优化从当前第一个站点开始。`],
+  [/^Navigate to next stop: (.*)$/s, m => `导航到下一站：${m[1].replace(/Photo location$/, "照片拍摄位置")}`],
+  [/^Stop (\S+)$/, m => `站点 ${m[1]}`], [/^Stops (\S+)–(\S+)$/, m => `站点 ${m[1]}–${m[2]}`],
+  [/^Where (.+) was taken$/, m => `${m[1]} 的拍摄位置`], [/^From (.+)$/, m => `来自 ${m[1]}`],
+  [/^(.*) \(city from the stop before\)$/s, m => `${m[1]}（城市沿用上一站）`],
+  [/^Loading reader (\d+)%$/, m => `正在加载识别器 ${m[1]}%`],
+  [/^(\d+) address(?:es)?( \((\d+) already listed\))?$/, m => `${m[1]} 个地址${m[2] ? `（${m[3]} 个已在列表中）` : ""}`],
+  [/^Pinned where taken \((\d+) already listed\)$/, m => `已标在拍摄地点（已在列表中）`],
+  [/^Added (\d+) stops?(?:, (\d+) already listed)?(?:, (\d+) lines? skipped)?$/, m => `已添加 ${m[1]} 个站点${m[2] ? `，${m[2]} 个已在列表中` : ""}${m[3] ? `，跳过 ${m[3]} 行` : ""}`],
+  [/^Route is about ([\d.]+) mi shorter$/, m => `路线缩短约 ${m[1]} 英里`],
+  [/^Reading with Claude \((\d+) of (\d+)\)$/, m => `正在使用 Claude 识别（${m[1]}/${m[2]}）`],
+  [/^(.*) · (\d+) stops?( · about ([\d.]+) mi straight-line)?(, round trip)?$/, m => `${m[1]} · ${m[2]} 个站点${m[3] ? ` · 直线约 ${m[4]} 英里` : ""}${m[5] ? "，往返" : ""}`],
+];
+let lang = cfg.lang || (/^zh/i.test(navigator.language || "") ? "zh" : "en");
+function zh(text){
+  const core = text.trim(); if (!core) return null;
+  let out = ZH[core];
+  if (out == null) for (const [re, fn] of ZHP) { const m = core.match(re); if (m) { out = fn(m); break; } }
+  if (out == null && text.startsWith(" · ")) for (const [re, fn] of ZHP) { const m = text.match(re); if (m) return fn(m); }
+  return out == null ? null : text.replace(core, out);
+}
+const origText = new WeakMap(), origAttr = new WeakMap(), mine = new WeakMap();
+const ATTRS = ["placeholder", "aria-label", "title"];
+function translateNode(node){
+  if (node.nodeType === 3) {
+    if (mine.get(node) === node.data) return;
+    const p = node.parentElement; if (!p || p.closest("script,style,.leaflet-tile-pane,[data-raw]")) return;
+    const z = zh(node.data); if (z == null) return;
+    origText.set(node, node.data); mine.set(node, z); node.data = z;
+  } else if (node.nodeType === 1) {
+    if (node.closest?.("[data-raw]")) return;
+    for (const a of ATTRS) {
+      const v = node.getAttribute(a); if (v == null) continue;
+      const o = origAttr.get(node) || {}; if (o["_" + a] === v) continue;
+      const z = zh(v); if (z == null) continue;
+      o[a] = v; o["_" + a] = z; origAttr.set(node, o); node.setAttribute(a, z);
+    }
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) { if (n.nodeType === 3) translateNode(n); else for (const a of ATTRS) if (n.hasAttribute(a)) { translateAttrs(n); break; } }
+  }
+}
+function translateAttrs(el){
+  const o = origAttr.get(el) || {};
+  for (const a of ATTRS) {
+    const v = el.getAttribute(a); if (v == null || o["_" + a] === v) continue;
+    const z = zh(v); if (z == null) continue;
+    o[a] = v; o["_" + a] = z; origAttr.set(el, o); el.setAttribute(a, z);
+  }
+}
+function restoreEnglish(){
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.nodeType === 3) { if (origText.has(n) && mine.get(n) === n.data) n.data = origText.get(n); }
+    else { const o = origAttr.get(n); if (o) for (const a of ATTRS) if (o[a] != null && n.getAttribute(a) === o["_" + a]) n.setAttribute(a, o[a]); }
+  }
+}
+const langObserver = new MutationObserver(recs => {
+  if (lang !== "zh") return;
+  for (const r of recs) {
+    if (r.type === "characterData") translateNode(r.target);
+    else if (r.type === "attributes") translateAttrs(r.target);
+    else for (const n of r.addedNodes) translateNode(n);
+  }
+});
+function setLang(next){
+  lang = next; cfg.lang = next; store.set(CFG, cfg);
+  document.documentElement.lang = next === "zh" ? "zh-Hans" : "en";
+  document.title = next === "zh" ? "拍照定位 Snap to Map" : "Snap to Map";
+  $("langBtn").textContent = next === "zh" ? "English" : "中文";
+  $("langBtn").lang = next === "zh" ? "en" : "zh-Hans";
+  $("langBtn").setAttribute("aria-label", next === "zh" ? "Switch to English" : "切换到中文");
+  $("langBtn").setAttribute("data-raw", "");
+  if (next === "zh") translateNode(document.body); else restoreEnglish();
+}
+langObserver.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS});
+$("langBtn").onclick = () => setLang(lang === "zh" ? "en" : "zh");
+setLang(lang);
 
 load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; setSheet(innerWidth >= 900 ? "half" : "peek"); render(); fitAll();
 addEventListener("load", () => setTimeout(() => loadOcrScript().catch(() => {}), 500));
