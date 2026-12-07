@@ -54,6 +54,12 @@ The map fills the whole screen. A small bar at the top shows the stop count, an 
 - A stop with no city takes the city, state and ZIP of the stop numbered before it, and says "(city from the stop before)". Tap **Edit** to change it.
 - Dark-mode screenshots are flipped to dark text on white before reading, which helps the reader a lot.
 
+## Bay Route entry codes
+
+If you run Bay Route Codes, Snap to Map can show a place's entry codes right on the matching stop, on its map pin (a yellow dot), and in the driver manifest. Open **☰ → Settings → Bay Route entry codes**, enter your Bay Route address and password, and tap **Connect**. The password is swapped once for a sign-in token and isn't saved. The codes are kept on this device so they still show without signal, and refresh each time the app opens.
+
+Stops are matched to places by house number and street name ("1520 sandhill rd" matches "1520 Sand Hill Rd Apt 311"). A different city counts as a different place. Tap a code to copy it. Codes are never put into Copy list or the CSV files.
+
 ## Chinese / 中文
 
 The app has a Simplified Chinese interface. It switches on by itself when your phone or browser is set to Chinese, and the **中文 / English** button in the ☰ menu switches back and forth. Your choice is remembered. Addresses, notes and the CSV export stay as they are.

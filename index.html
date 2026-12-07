@@ -135,6 +135,15 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px}
 .stop.done .pinbadge{background:var(--muted)}
 .note{font-size:.85rem;font-style:italic;color:var(--ink)}
 .mk.done{background:var(--muted)}
+.mk.key::after{content:"";position:absolute;right:-5px;top:-5px;width:11px;height:11px;border-radius:50%;background:#f5b400;border:2px solid #fff}
+.mk{position:relative}
+.codes{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.code{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:9px;border:1px solid #e2b23a;background:#fff6dc;color:#4a3700;font:700 .95rem/1.1 var(--body);cursor:pointer;min-height:34px}
+.code small{font-weight:600;font-size:.75rem;opacity:.8}
+.codewhere{flex-basis:100%;font-size:.78rem;color:var(--muted)}
+@media (prefers-color-scheme:dark){.code{background:#3a2e08;border-color:#7a6020;color:#ffe9a8}}
+.linkrow{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.linkrow .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 dialog textarea{font:inherit;width:100%;min-height:180px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);resize:vertical}
 dialog h2{font-size:1.2rem}
 #manifestDlg{max-width:min(720px,calc(100vw - 32px));width:100%}
@@ -242,6 +251,20 @@ dialog h2{font-size:1.2rem}
       <p class="hint">Photos are sent straight from your browser to Anthropic and billed to your key. Get a key at console.anthropic.com. Only use this on a page you host yourself.</p>
     </div>
     <p class="hint">Addresses are placed on the map with OpenStreetMap's free geocoder, about one per second.</p>
+    <div class="linkrow">
+      <b>Bay Route entry codes</b>
+      <div id="brOff" style="display:grid;gap:8px">
+        <label>Bay Route address
+          <input id="brUrl" type="url" inputmode="url" placeholder="https://bay-route-codes.vercel.app" autocomplete="off">
+        </label>
+        <label>Bay Route password
+          <input id="brPass" type="password" autocomplete="off">
+        </label>
+        <div class="row2"><button type="button" id="brConnect">Connect</button><span class="hint" id="brMsg"></span></div>
+      </div>
+      <div id="brOn" class="row2" hidden><span class="hint" id="brState"></span><button type="button" id="brRefresh">Refresh codes</button><button type="button" id="brDisconnect">Disconnect</button></div>
+      <p class="hint">Stops whose address matches a Bay Route place show its entry codes. Tap a code to copy it. The password is used once to connect and isn't saved.</p>
+    </div>
     <div class="foot"><button value="close" class="primary">Done</button></div>
   </form>
 </dialog>
@@ -468,11 +491,12 @@ function drawMarkers(list){
   layer.clearLayers(); markers.clear();
   list.forEach((s, i) => {
     if (!hasCoords(s)) return;
-    const icon = L.divIcon({className: "", html: `<div class="mk${s.kind === "gps" ? " gps" : ""}${s.done ? " done" : ""}"><span>${labelOf(s, i)}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 34], popupAnchor: [11, -30]});
+    const icon = L.divIcon({className: "", html: `<div class="mk${s.kind === "gps" ? " gps" : ""}${s.done ? " done" : ""}${codesFor(s) ? " key" : ""}"><span>${labelOf(s, i)}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 34], popupAnchor: [11, -30]});
     const m = L.marker([s.lat, s.lon], {icon, title: s.street || "Photo location"});
     const div = document.createElement("div");
     const b = document.createElement("b"); b.textContent = s.street || "Photo location";
     div.append(b, document.createElement("br"), locality(s) || `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`);
+    if (codesFor(s)) div.append(codesEl(codesFor(s)));
     m.bindPopup(div);
     m.on("click", () => setActive(s.id, false));
     m.addTo(layer); markers.set(s.id, m);
@@ -602,6 +626,7 @@ function render(){
         el("div", {class: "street", "data-raw": "", onclick: () => setActive(s.id)}, s.street || "Photo location"),
         el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`) + (s.cityFrom ? " (city from the stop before)" : "")),
         s.note ? el("div", {class: "note", "data-raw": ""}, s.note) : null,
+        codesFor(s) ? codesEl(codesFor(s)) : null,
         el("div", {class: "meta" + (s.geo === "missing" || s.geo === "error" ? " err" : "")}, s.done ? "Delivered" : status)));
       const acts = el("div", {class: "row-actions"},
         el("a", {class: "btn", href: gmapsOne(s), target: "_blank", rel: "noopener"}, "Google"),
@@ -1123,7 +1148,7 @@ function manifestHTML(){
   const list = sorted(), onMap = list.filter(hasCoords);
   const date = new Date().toLocaleDateString(lang === "zh" ? "zh-CN" : undefined, {weekday: "long", month: "long", day: "numeric", year: "numeric"});
   const dist = onMap.length >= 2 ? ` · about ${pathMiles(onMap, cfg.roundTrip).toFixed(1)} mi straight-line` : "";
-  const rows = list.map((s, i) => `<tr><td class="num">${esc(labelOf(s, i))}</td><td><b>${esc(s.street || "Photo location")}</b><br>${esc(s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`)}</td><td>${esc(s.note || "")}</td><td class="box">${s.done ? "✓" : "☐"}</td></tr>`).join("");
+  const rows = list.map((s, i) => `<tr><td class="num">${esc(labelOf(s, i))}</td><td><b>${esc(s.street || "Photo location")}</b><br>${esc(s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`)}</td><td>${esc(s.note || "")}${codesFor(s) ? `${s.note ? "<br>" : ""}<b>${esc(codesText(codesFor(s)))}</b>` : ""}</td><td class="box">${s.done ? "✓" : "☐"}</td></tr>`).join("");
   return `<h2>Driver manifest</h2><p class="hint" style="margin-bottom:10px">${esc(date)} · ${list.length} stop${list.length === 1 ? "" : "s"}${dist}${cfg.roundTrip ? ", round trip" : ""}</p>
 <table class="mtable"><thead><tr><th>Stop #</th><th>Address</th><th>Note</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
@@ -1283,7 +1308,7 @@ function syncSettings(){
   $("claudeFields").hidden = cfg.reader !== "claude";
   $("readerHint").textContent = cfg.reader === "claude" ? "Reading with Claude" : "Reading on this device";
 }
-$("settingsBtn").onclick = () => { syncSettings(); $("settings").showModal(); };
+$("settingsBtn").onclick = () => { syncSettings(); syncBr(); $("settings").showModal(); };
 $("reader").onchange = () => { $("claudeFields").hidden = $("reader").value !== "claude"; };
 $("settings").addEventListener("close", () => {
   cfg.reader = $("reader").value;
@@ -1329,6 +1354,116 @@ $("csvBtn").onclick = () => {
   document.body.append(a); a.click(); a.remove();
 };
 
+
+/* ---------- Bay Route entry codes ----------
+   Connects to the user's own Bay Route Codes site. The password is exchanged once for a
+   sign-in token (kept on this device); the codes are then fetched with that token and
+   matched to stops by house number and street name. */
+const BR = "snapmap.bayroute.v1";
+let br = store.get(BR, null);            // {url, token, places, at}
+let brIndex = new Map();
+const SUFFIXES = new Set(SUFFIX.split("|").concat(["avenue", "street", "road", "drive", "court", "place", "boulevard", "lane", "highway", "parkway"]));
+const DIRS = {n: "north", s: "south", e: "east", w: "west", north: "north", south: "south", east: "east", west: "west"};
+// "1520 Sand Hill Rd Apt 2" and "1520 sandhill road" both become "1520|sandhill".
+function addrKey(street){
+  let t = String(street || "").toLowerCase().replace(/^\s*\d{1,3}[.)]\s+(?=\d)/, "");
+  t = t.replace(/[,#].*$/, "").replace(/\b(apt|apartment|unit|ste|suite|bldg|building|fl|floor|rm|room)\b.*$/, "");
+  const m = t.match(/^\s*(\d+)\s*([a-z])?\b\s*(.*)$/); if (!m) return null;
+  const words = m[3].replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  // Drop a trailing unit number ("El Camino Real 103") and words after the street type.
+  const cut = words.findIndex((w, i) => i > 0 && SUFFIXES.has(w));
+  let name = cut > 0 ? words.slice(0, cut) : words.filter(w => !/^\d+$/.test(w) || /\d(st|nd|rd|th)$/.test(w));
+  name = name.map(w => DIRS[w] && name.length > 1 ? DIRS[w] : w).filter(w => !SUFFIXES.has(w));
+  if (!name.length) return null;
+  return m[1] + "|" + name.join("").slice(0, 24);
+}
+const cityKey = c => String(c || "").toLowerCase().replace(/[^a-z]/g, "");
+function buildBrIndex(){
+  brIndex = new Map();
+  for (const p of br?.places || []) {
+    const k = addrKey(p.street); if (!k) continue;
+    if (!brIndex.has(k)) brIndex.set(k, []);
+    brIndex.get(k).push(p);
+  }
+}
+const codeCache = new WeakMap();
+function codesFor(s){
+  if (!brIndex.size || !s.street) return null;
+  const k = addrKey(s.street); if (!k) return null;
+  let hits = brIndex.get(k);
+  if (!hits) {
+    // Allow small spelling gaps in the name, such as "Vaness" for "Van Ness": same number, one name inside the other.
+    const [num, name] = k.split("|");
+    if (name.length >= 5) for (const [k2, v] of brIndex) { const [n2, nm2] = k2.split("|"); if (n2 === num && nm2.length >= 5 && (nm2.startsWith(name) || name.startsWith(nm2))) { hits = v; break; } }
+  }
+  if (!hits) return null;
+  const c = cityKey(s.city);
+  // A different city means a different place; places with no city in Bay Route still count.
+  const same = hits.filter(p => !c || !p.city || cityKey(p.city) === c);
+  return same.length ? same : null;
+}
+function codesText(places){
+  return places.map(p => p.codes.map(c => (c.label ? c.label + ": " : "") + c.code).join(" · ")).join(" · ");
+}
+function codesEl(places){
+  const box = el("div", {class: "codes"});
+  for (const p of places) {
+    for (const c of p.codes) {
+      const b = el("button", {type: "button", class: "code", "data-raw": "", title: "Copy code"}, "🔑 ", c.label ? el("small", {}, c.label) : null, c.code);
+      b.addEventListener("click", async ev => { ev.stopPropagation(); try { await navigator.clipboard.writeText(c.code); toast(lang === "zh" ? "已复制门禁码" : "Code copied"); } catch { toast("Copy isn't allowed here"); } });
+      box.append(b);
+    }
+    const where = [p.street, p.notes].filter(Boolean).join(" · ");
+    if (where) box.append(el("div", {class: "codewhere", "data-raw": ""}, where));
+  }
+  return box;
+}
+const brBase = u => String(u || "").trim().replace(/\/+$/, "").replace(/^(?!https?:\/\/)/, "https://");
+async function brFetch(path, opts = {}){
+  const r = await fetch(br.url + path, {...opts, headers: {...(opts.headers || {}), ...(br.token ? {Authorization: "Bearer " + br.token} : {})}});
+  if (r.status === 401) throw {code: "signed_out"};
+  if (!r.ok) throw {code: "http"};
+  return r.json();
+}
+async function brLoad(quiet){
+  if (!br?.token) return;
+  try {
+    const {places} = await brFetch("/api/codes");
+    br.places = places; br.at = Date.now(); store.set(BR, br); buildBrIndex(); render();
+    if (!quiet) toast(lang === "zh" ? `已载入 ${places.length} 个地点的门禁码` : `Codes loaded for ${places.length} places`);
+  } catch (e) {
+    if (e.code === "signed_out") { br = {url: br.url}; store.set(BR, br); buildBrIndex(); render(); notice("Bay Route signed you out. Connect again in Settings."); }
+    else if (!quiet) toast("Couldn't reach Bay Route. Using the codes saved earlier.");
+  }
+  syncBr();
+}
+function syncBr(){
+  const on = !!br?.token;
+  $("brOff").hidden = on; $("brOn").hidden = !on;
+  $("brUrl").value = br?.url || "";
+  if (on) {
+    const n = br.places?.length || 0, matched = stops.filter(s => codesFor(s)).length;
+    $("brState").textContent = lang === "zh" ? `已连接 · ${n} 个地点 · ${matched} 个站点有门禁码` : `Connected · ${n} places · ${matched} of your stops have codes`;
+  }
+}
+$("brConnect").onclick = async () => {
+  const url = brBase($("brUrl").value), password = $("brPass").value;
+  if (!$("brUrl").value.trim() || !password) { $("brMsg").textContent = "Enter the address and password."; return; }
+  $("brMsg").textContent = "Connecting…"; $("brConnect").disabled = true;
+  try {
+    const r = await fetch(url + "/api/link", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password})});
+    if (r.status === 401) { $("brMsg").textContent = "That password didn't work."; return; }
+    if (r.status === 429) { $("brMsg").textContent = "Too many tries. Wait 15 minutes."; return; }
+    if (!r.ok) throw 0;
+    const {token} = await r.json();
+    br = {url, token}; store.set(BR, br); $("brPass").value = ""; $("brMsg").textContent = "";
+    await brLoad(false);
+  } catch { $("brMsg").textContent = "Couldn't reach Bay Route at that address."; }
+  finally { $("brConnect").disabled = false; }
+};
+$("brRefresh").onclick = () => brLoad(false);
+$("brDisconnect").onclick = () => { br = {url: br?.url || ""}; store.set(BR, br); buildBrIndex(); render(); syncBr(); };
+buildBrIndex();
 
 /* ---------- Chinese interface ----------
    The app is written in English. In Chinese mode, every piece of interface text that
@@ -1378,6 +1513,13 @@ const ZH = {
   "This order was already the shortest found": "当前顺序已经是最短路线",
   "No addresses found. Each line needs a street number.": "未找到地址。每行都需要门牌号。", "Nothing to add": "没有可添加的内容",
   "Address": "地址", "Note": "备注", "Stop #": "编号",
+  "Bay Route entry codes": "Bay Route 门禁码", "Bay Route address": "Bay Route 网址", "Bay Route password": "Bay Route 密码",
+  "Connect": "连接", "Connecting…": "正在连接…", "Refresh codes": "刷新门禁码", "Disconnect": "断开连接", "Copy code": "复制门禁码",
+  "Stops whose address matches a Bay Route place show its entry codes. Tap a code to copy it. The password is used once to connect and isn't saved.": "地址与 Bay Route 地点相符的站点会显示门禁码，点一下即可复制。密码只在连接时使用一次，不会保存。",
+  "Enter the address and password.": "请输入网址和密码。", "That password didn't work.": "密码不正确。",
+  "Too many tries. Wait 15 minutes.": "尝试次数过多，请等 15 分钟。", "Couldn't reach Bay Route at that address.": "无法通过该网址连接 Bay Route。",
+  "Bay Route signed you out. Connect again in Settings.": "Bay Route 已退出登录，请在设置中重新连接。",
+  "Couldn't reach Bay Route. Using the codes saved earlier.": "无法连接 Bay Route，正在使用之前保存的门禁码。",
 };
 const ZHP = [
   [/^(\d+) stops?( · (\d+) done)?$/, (m) => `${m[1]} 个站点${m[2] ? ` · 已送达 ${m[3]}` : ""}`],
@@ -1463,6 +1605,7 @@ setLang(lang);
 
 load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; setSheet(innerWidth >= 900 ? "half" : "peek"); render(); fitAll();
 addEventListener("load", () => setTimeout(() => loadOcrScript().catch(() => {}), 500));
+brLoad(true);
 for (const s of stops) if (s.geo === "pending") geocodeLater(s.id);
 </script>
 </body>
