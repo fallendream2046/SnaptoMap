@@ -200,10 +200,6 @@ dialog h2{font-size:1.2rem}
   </section>
   <section>
     <div class="label">Entry codes</div>
-    <div class="grid">
-      <label class="btn" for="codesFile">Load codes CSV</label>
-      <button id="codesSave" type="button">Save codes CSV</button>
-    </div>
     <input id="codesFile" class="vh" type="file" accept=".csv,text/csv,text/plain">
     <div class="hint" id="codesState"></div>
     <div id="shareBox" class="linkrow" hidden>
@@ -642,11 +638,10 @@ function render(){
         el("div", {class: "street", "data-raw": "", onclick: () => setActive(s.id)}, s.street || "Photo location"),
         el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`) + (s.cityFrom ? " (city from the stop before)" : "")),
         s.note ? el("div", {class: "note", "data-raw": ""}, s.note) : null,
-        codesFor(s) ? codesEl(codesFor(s), s) : (book?.rows?.length && s.street ? el("div", {class: "codes"}, addCodeBtn(s)) : null),
+        codesFor(s) ? codesEl(codesFor(s), s) : null,
         el("div", {class: "meta" + (s.geo === "missing" || s.geo === "error" ? " err" : "")}, s.done ? "Delivered" : status)));
       const acts = el("div", {class: "row-actions"},
-        el("a", {class: "btn", href: gmapsOne(s), target: "_blank", rel: "noopener"}, "Google"),
-        el("a", {class: "btn", href: appleOne(s), target: "_blank", rel: "noopener"}, "Apple"),
+        s.street ? el("button", {type: "button", onclick: () => openCode(codesFor(s)?.[0] || null, s)}, "Codes") : null,
         el("button", {type: "button", onclick: () => { s.done = !s.done; save(); render(); }}, s.done ? "Not delivered" : "Delivered"),
         el("button", {type: "button", onclick: () => { editing = s.id; render(); }}, "Edit"),
         el("button", {type: "button", "aria-label": "Remove", onclick: () => { stops = stops.filter(x => x.id !== s.id); save(); render(); }}, "Remove"));
@@ -1516,7 +1511,7 @@ $("codesFile").addEventListener("change", async e => {
   }
   catch { toast(lang === "zh" ? "这个文件里找不到地址和门码列" : "Couldn't find Address and Codes columns in that file"); }
 });
-$("codesSave").onclick = () => {
+if ($("codesSave")) $("codesSave").onclick = () => {
   if (!book?.rows?.length) return;
   const q = v => /[",\n]/.test(v = String(v ?? "")) ? `"${v.replace(/"/g, '""')}"` : v;
   const head = ["区域 Area", "地址 Address", "门码 Codes", "备注 Note", "状态 Status", "修改日期 Last changed", "附近关联 Linked nearby", "ID"];
@@ -1526,9 +1521,8 @@ $("codesSave").onclick = () => {
 };
 function syncCodes(){
   const n = book?.rows?.length || 0;
-  $("codesSave").disabled = !n;
   const matched = stops.filter(s => codesFor(s)).length;
-  $("codesState").textContent = !n ? (lang === "zh" ? "载入门禁码 CSV 后，地址相符的站点会显示门禁码。门禁码只保存在本机。" : "Load your codes CSV and stops at matching addresses show their codes. Codes stay on this device only.")
+  $("codesState").textContent = !n ? (lang === "zh" ? "地址相符的站点会显示门禁码。点站点的“门禁码”按钮可查看或编辑。" : "Stops at matching addresses show their codes. Tap Codes on a stop to look up or edit.")
     : (lang === "zh" ? `${n} 个地点 · ${matched} 个站点有门禁码` : `${n} places · ${matched} of your stops have codes`);
 }
 buildBrIndex();
@@ -1668,7 +1662,7 @@ const ZH = {
   "This order was already the shortest found": "当前顺序已经是最短路线",
   "No addresses found. Each line needs a street number.": "未找到地址。每行都需要门牌号。", "Nothing to add": "没有可添加的内容",
   "Address": "地址", "Note": "备注", "Stop #": "编号",
-  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码",
+  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码", "Codes": "门禁码",
   "Look up or edit this code": "查看或编辑门禁码", "Codes (separate with /)": "门禁码（用 / 分隔）", "Delete": "删除",
   "Tap again to delete": "再点一次以删除",
   "Shared codes password": "共享门禁码密码", "Sign in": "登录", "Sync now": "立即同步", "Sign out": "退出",
