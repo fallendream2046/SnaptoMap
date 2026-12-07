@@ -1,0 +1,9 @@
+{
+  "name": "snap-to-map",
+  "private": true,
+  "description": "Static map app plus one Vercel function for the shared entry-codes database.",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "pg": "8.13.1"
+  }
+}

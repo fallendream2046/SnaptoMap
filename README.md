@@ -62,7 +62,20 @@ Load your codes CSV (for example the Bay Route export) from **☰ → Entry code
 - **Add:** a stop with no match shows **Add code**, which adds a new place for that address.
 - **Save codes CSV** downloads the whole list, with your edits, in the same columns as the Bay Route export.
 - **Matching:** stops are matched by house number and street name, so "3 Plaza View Lane Apt 5" matches "3 Plaza View Ln, Foster City". A different city counts as a different place. Addresses in the "Linked nearby" column share that place's codes.
-- **Privacy:** the codes are kept only in this browser on this device. They are not part of the app's files or this repository, and never go into Copy list or the stop CSV.
+- **Privacy:** the codes are never part of the app's files or this repository, and never go into Copy list or the stop CSV.
+
+### Sharing codes across devices
+
+On Vercel, the codes can live in a small database so every phone sees the same codes, and an edit on one shows up on the others.
+
+1. In your Snap to Map project on Vercel, open **Storage → Create Database**, pick **Neon (Postgres)**, and connect it to this project. That adds `DATABASE_URL` for you.
+2. Under **Settings → Environment Variables**, add `CODES_PASSWORD`, which is the password your devices will use. Optionally add `SESSION_SECRET`, a long random string; changing it signs every device out.
+3. Redeploy, either from **Deployments → Redeploy** or by pushing any change.
+4. On each device, open **☰ → Entry codes**, type the password and tap **Sign in**. The first device to sign in with a CSV already loaded uploads it. After that, **Load codes CSV** on any signed-in device adds or replaces places in the shared list.
+
+Each device keeps a copy so codes still show with no signal. Edits made offline wait and upload when you're back online, and the list refreshes when you reopen the app. If the database isn't set up, the codes stay on each device as before.
+
+The function is `api/codes.js`, and it stores places in a `snap_codes` table that it creates itself.
 
 ## Chinese / 中文
 

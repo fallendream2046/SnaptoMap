@@ -206,6 +206,13 @@ dialog h2{font-size:1.2rem}
     </div>
     <input id="codesFile" class="vh" type="file" accept=".csv,text/csv,text/plain">
     <div class="hint" id="codesState"></div>
+    <div id="shareBox" class="linkrow" hidden>
+      <div id="shareOff" class="row2">
+        <input id="sharePass" type="password" placeholder="Shared codes password" autocomplete="current-password" style="flex:1;min-width:150px">
+        <button type="button" id="shareSignIn">Sign in</button>
+      </div>
+      <div id="shareOn" class="row2" hidden><span class="hint" id="shareState"></span><button type="button" id="shareSync">Sync now</button><button type="button" id="shareSignOut">Sign out</button></div>
+    </div>
   </section>
   <section>
     <div class="label">Export</div>
@@ -1452,10 +1459,11 @@ function saveBook(){ store.set(CB, book); buildBrIndex(); render(); syncCodes();
 $("codeSaveBtn").onclick = () => {
   const codes = $("codeInput").value.split("/").map(x => x.trim()).filter(Boolean), note = $("codeNote").value.trim();
   if (!book) book = {name: "", cols: null, rows: []};
-  if (codeRow) Object.assign(codeRow, {codes, note, status: "Updated 已修改", changed: today()});
+  if (codeRow) { Object.assign(codeRow, {codes, note, status: "Updated 已修改", changed: today()}); pushChange("put", codeRow); }
   else if (codes.length) {
     const s = codeStop, address = [s.street, s.city].filter(Boolean).join(", ");
-    book.rows.push({id: "snap-" + Date.now().toString(36), area: "", address, codes, note, status: "New 新增", changed: today(), linked: "", extra: {}});
+    const row = {id: "snap-" + Date.now().toString(36), area: "", address, codes, note, status: "New 新增", changed: today(), linked: ""};
+    book.rows.push(row); pushChange("put", row);
   }
   saveBook(); $("codeDlg").close(); toast(lang === "zh" ? "门禁码已保存" : "Code saved");
 };
@@ -1463,7 +1471,7 @@ $("codeDelete").onclick = () => {
   if (!codeRow) return;
   if (!$("codeDelete").dataset.armed) { $("codeDelete").dataset.armed = "1"; $("codeDelete").textContent = "Tap again to delete"; setTimeout(() => { delete $("codeDelete").dataset.armed; $("codeDelete").textContent = "Delete"; }, 3000); return; }
   delete $("codeDelete").dataset.armed; $("codeDelete").textContent = "Delete";
-  book.rows = book.rows.filter(r => r !== codeRow); saveBook(); $("codeDlg").close();
+  book.rows = book.rows.filter(r => r !== codeRow); pushChange("delete", codeRow); saveBook(); $("codeDlg").close();
 };
 // The Bay Route export: 区域 Area, 地址 Address, 门码 Codes, 备注 Note, 状态 Status, 修改日期 Last changed, 附近关联 Linked nearby, ID.
 // Plain "Address, Codes" CSVs work too.
@@ -1501,7 +1509,11 @@ function parseCsv(text){
 }
 $("codesFile").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { const n = loadCodesCsv(await f.text(), f.name); toast(lang === "zh" ? `已载入 ${n} 个地点的门禁码` : `Codes loaded for ${n} places`); }
+  try {
+    const n = loadCodesCsv(await f.text(), f.name);
+    toast(lang === "zh" ? `已载入 ${n} 个地点的门禁码` : `Codes loaded for ${n} places`);
+    if (share.token) uploadAll();
+  }
   catch { toast(lang === "zh" ? "这个文件里找不到地址和门码列" : "Couldn't find Address and Codes columns in that file"); }
 });
 $("codesSave").onclick = () => {
@@ -1520,6 +1532,94 @@ function syncCodes(){
     : (lang === "zh" ? `${n} 个地点 · ${matched} 个站点有门禁码` : `${n} places · ${matched} of your stops have codes`);
 }
 buildBrIndex();
+
+/* ---------- shared codes database ----------
+   When the site runs on Vercel with a database (api/codes.js), every device that signs in
+   with the shared password sees the same codes, and edits on one show up on the others.
+   A copy stays in this browser so codes still show without signal; edits made offline
+   are queued and sent later. */
+const SH = "snapmap.codes.shared.v1";
+let share = Object.assign({token: "", pending: [], at: 0}, store.get(SH, {}));
+const saveShare = () => store.set(SH, share);
+async function api(method, query = "", data){
+  const r = await fetch("/api/codes" + query, {method, headers: {"Content-Type": "application/json", ...(share.token ? {Authorization: "Bearer " + share.token} : {})}, body: data ? JSON.stringify(data) : undefined});
+  if (r.status === 401 && share.token) { share = {token: "", pending: share.pending, at: 0}; saveShare(); syncShareUi(); throw {code: "signed_out"}; }
+  if (!r.ok) throw {code: r.status};
+  return r.json();
+}
+function pushChange(kind, row){
+  if (!share.token) return;
+  share.pending = share.pending.filter(p => p.id !== row.id).concat({kind, id: row.id, row: kind === "put" ? row : null});
+  saveShare(); flush();
+}
+let flushing = false;
+async function flush(){
+  if (flushing || !share.token) return;
+  flushing = true;
+  try {
+    while (share.pending.length) {
+      const p = share.pending[0];
+      if (p.kind === "put") await api("PUT", "?id=" + encodeURIComponent(p.id), {row: p.row});
+      else await api("DELETE", "?id=" + encodeURIComponent(p.id));
+      share.pending.shift(); saveShare();
+    }
+  } catch {} finally { flushing = false; syncShareUi(); }
+}
+async function pullShared(quiet){
+  if (!share.token) return;
+  try {
+    await flush();
+    const {rows} = await api("GET");
+    // Keep edits that haven't reached the database yet.
+    const waiting = new Map(share.pending.map(p => [p.id, p]));
+    const merged = rows.filter(r => !waiting.has(r.id) || waiting.get(r.id).kind === "put").map(r => waiting.get(r.id)?.row || r);
+    for (const p of share.pending) if (p.kind === "put" && !rows.some(r => r.id === p.id)) merged.push(p.row);
+    book = {name: "shared", cols: null, rows: merged}; share.at = Date.now(); saveShare(); saveBook();
+    if (!quiet) toast(lang === "zh" ? `已同步 ${merged.length} 个地点` : `Synced ${merged.length} places`);
+  } catch (e) { if (!quiet && e.code !== "signed_out") toast(lang === "zh" ? "无法连接共享门禁码，正在使用本机保存的副本" : "Couldn't reach the shared codes. Using the copy on this device."); }
+  syncShareUi();
+}
+async function uploadAll(){
+  try { const {count} = await api("POST", "?action=import", {rows: book.rows}); toast(lang === "zh" ? `已上传 ${count} 个地点到共享门禁码` : `Uploaded ${count} places to the shared codes`); await pullShared(true); }
+  catch { toast(lang === "zh" ? "上传失败，请稍后再试" : "Upload failed. Try again in a moment."); }
+}
+function syncShareUi(){
+  if (!$("shareBox")) return;
+  $("shareOff").hidden = !!share.token; $("shareOn").hidden = !share.token;
+  if (share.token) {
+    const mins = share.at ? Math.round((Date.now() - share.at) / 60000) : null, waiting = share.pending.length;
+    $("shareState").textContent = lang === "zh"
+      ? `已共享 · ${mins == null ? "尚未同步" : mins < 1 ? "刚刚同步" : `${mins} 分钟前同步`}${waiting ? ` · ${waiting} 项待上传` : ""}`
+      : `Shared · ${mins == null ? "not synced yet" : mins < 1 ? "synced just now" : `synced ${mins} min ago`}${waiting ? ` · ${waiting} waiting to upload` : ""}`;
+  }
+}
+$("shareSignIn").onclick = async () => {
+  const password = $("sharePass").value; if (!password) return;
+  $("shareSignIn").disabled = true;
+  try {
+    const r = await fetch("/api/codes?action=login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password})});
+    if (r.status === 401) { toast(lang === "zh" ? "密码不正确" : "That password didn't work"); return; }
+    if (r.status === 429) { toast(lang === "zh" ? "尝试次数过多，请等 15 分钟" : "Too many tries. Wait 15 minutes."); return; }
+    if (!r.ok) throw 0;
+    share.token = (await r.json()).token; share.pending = []; saveShare(); $("sharePass").value = "";
+    const before = book?.rows?.length ? book.rows : null;
+    await pullShared(true);
+    // The first device to sign in with codes already loaded fills the empty database.
+    if (before && !book.rows.length) { book.rows = before; saveBook(); await uploadAll(); }
+    else toast(lang === "zh" ? `已同步 ${book?.rows?.length || 0} 个地点` : `Synced ${book?.rows?.length || 0} places`);
+  } catch { toast(lang === "zh" ? "无法连接共享门禁码" : "Couldn't reach the shared codes"); }
+  finally { $("shareSignIn").disabled = false; syncShareUi(); }
+};
+$("shareSync").onclick = () => pullShared(false);
+$("shareSignOut").onclick = () => { share = {token: "", pending: [], at: 0}; saveShare(); syncShareUi(); };
+// Show the shared option only where the database is set up.
+fetch("/api/codes?action=status").then(r => r.ok ? r.json() : {}).then(j => {
+  if (!j.ready) return;
+  $("shareBox").hidden = false; syncShareUi(); pullShared(true);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - share.at > 60e3) pullShared(true); });
+  addEventListener("online", () => pullShared(true));
+}).catch(() => {});
+
 /* ---------- Chinese interface ----------
    The app is written in English. In Chinese mode, every piece of interface text that
    appears on the page is swapped for its translation as it appears, so the rest of the
@@ -1571,6 +1671,7 @@ const ZH = {
   "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码",
   "Look up or edit this code": "查看或编辑门禁码", "Codes (separate with /)": "门禁码（用 / 分隔）", "Delete": "删除",
   "Tap again to delete": "再点一次以删除",
+  "Shared codes password": "共享门禁码密码", "Sign in": "登录", "Sync now": "立即同步", "Sign out": "退出",
 };
 const ZHP = [
   [/^(\d+) stops?( · (\d+) done)?$/, (m) => `${m[1]} 个站点${m[2] ? ` · 已送达 ${m[3]}` : ""}`],
