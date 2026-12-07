@@ -204,12 +204,13 @@ dialog h2{font-size:1.2rem}
     <button type="button" id="cpAdd" class="primary">+ Add place</button>
     <input id="codesFile" class="vh" type="file" accept=".csv,text/csv,text/plain">
     <div class="hint" id="codesState"></div>
+    <div class="hint" id="shareDiag" data-raw></div>
     <div id="shareBox" class="linkrow" hidden>
       <div id="shareOff" class="row2">
         <input id="sharePass" type="password" placeholder="Shared codes password" autocomplete="current-password" style="flex:1;min-width:150px">
         <button type="button" id="shareSignIn">Sign in</button>
       </div>
-      <div id="shareOn" class="row2" hidden><span class="hint" id="shareState"></span><button type="button" id="shareSync">Sync now</button><button type="button" id="shareSignOut">Sign out</button></div>
+      <div id="shareOn" class="row2" hidden><span class="hint" id="shareState"></span><button type="button" id="shareSync">Sync now</button><label class="btn" for="codesFile">Import CSV</label><button type="button" id="shareSignOut">Sign out</button></div>
     </div>
   </div>
 </section>
@@ -1648,7 +1649,9 @@ async function pullShared(quiet){
     for (const p of share.pending) if (p.kind === "put" && !rows.some(r => r.id === p.id)) merged.push(p.row);
     book = {name: "shared", cols: null, rows: merged}; share.at = Date.now(); saveShare(); saveBook();
     if (!quiet) toast(lang === "zh" ? `已同步 ${merged.length} 个地点` : `Synced ${merged.length} places`);
-  } catch (e) { if (!quiet && e.code !== "signed_out") toast(lang === "zh" ? "无法连接共享门禁码，正在使用本机保存的副本" : "Couldn't reach the shared codes. Using the copy on this device."); }
+  } catch (e) {
+    if (e.code === 500) diag(lang === "zh" ? "共享门禁码服务连不上数据库，请检查 Vercel 中的 DATABASE_URL。" : "The shared codes service can't reach its database. Check DATABASE_URL in Vercel.");
+    if (!quiet && e.code !== "signed_out") toast(lang === "zh" ? "无法连接共享门禁码，正在使用本机保存的副本" : "Couldn't reach the shared codes. Using the copy on this device."); }
   syncShareUi();
 }
 async function uploadAll(){
@@ -1685,12 +1688,15 @@ $("shareSignIn").onclick = async () => {
 $("shareSync").onclick = () => pullShared(false);
 $("shareSignOut").onclick = () => { share = {token: "", pending: [], at: 0}; saveShare(); syncShareUi(); };
 // Show the shared option only where the database is set up.
-fetch("/api/codes?action=status").then(r => r.ok ? r.json() : {}).then(j => {
-  if (!j.ready) return;
+const diag = t => { $("shareDiag").textContent = t; };
+fetch("/api/codes?action=status").then(r => r.ok ? r.json() : {missing: true}).then(j => {
+  if (j.missing) return diag(lang === "zh" ? "这个网站上没有共享门禁码服务（api/codes 未部署）。" : "This site has no shared codes service (api/codes isn't deployed here).");
+  if (!j.ready) return diag(lang === "zh" ? "共享门禁码还没设置：请在 Vercel 中添加数据库和 CODES_PASSWORD，然后重新部署。" : "Shared codes aren't set up yet: add a database and CODES_PASSWORD in Vercel, then redeploy.");
+  diag("");
   $("shareBox").hidden = false; syncShareUi(); pullShared(true);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - share.at > 60e3) pullShared(true); });
   addEventListener("online", () => pullShared(true));
-}).catch(() => {});
+}).catch(() => diag(lang === "zh" ? "无法连接共享门禁码服务。" : "Couldn't reach the shared codes service."));
 
 /* ---------- Chinese interface ----------
    The app is written in English. In Chinese mode, every piece of interface text that
@@ -1740,7 +1746,7 @@ const ZH = {
   "This order was already the shortest found": "当前顺序已经是最短路线",
   "No addresses found. Each line needs a street number.": "未找到地址。每行都需要门牌号。", "Nothing to add": "没有可添加的内容",
   "Address": "地址", "Note": "备注", "Stop #": "编号",
-  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码", "Codes": "门禁码", "+ Add place": "+ 添加地点", "Search address, code or note": "搜索地址、门禁码或备注",
+  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码", "Codes": "门禁码", "+ Add place": "+ 添加地点", "Import CSV": "导入 CSV", "Search address, code or note": "搜索地址、门禁码或备注",
   "Look up or edit this code": "查看或编辑门禁码", "Codes (separate with /)": "门禁码（用 / 分隔）", "Delete": "删除",
   "Tap again to delete": "再点一次以删除",
   "Shared codes password": "共享门禁码密码", "Sign in": "登录", "Sync now": "立即同步", "Sign out": "退出",
