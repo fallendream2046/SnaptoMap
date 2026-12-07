@@ -54,11 +54,15 @@ The map fills the whole screen. A small bar at the top shows the stop count, an 
 - A stop with no city takes the city, state and ZIP of the stop numbered before it, and says "(city from the stop before)". Tap **Edit** to change it.
 - Dark-mode screenshots are flipped to dark text on white before reading, which helps the reader a lot.
 
-## Bay Route entry codes
+## Entry codes
 
-If you run Bay Route Codes, Snap to Map can show a place's entry codes right on the matching stop, on its map pin (a yellow dot), and in the driver manifest. Open **☰ → Settings → Bay Route entry codes**, enter your Bay Route address and password, and tap **Connect**. The password is swapped once for a sign-in token and isn't saved. The codes are kept on this device so they still show without signal, and refresh each time the app opens.
+Load your codes CSV (for example the Bay Route export) from **☰ → Entry codes → Load codes CSV**. Stops at a matching address then show a yellow 🔑 code button, and their map pin gets a yellow dot. The codes also show in the pin's pop-up and in the driver manifest.
 
-Stops are matched to places by house number and street name ("1520 sandhill rd" matches "1520 Sand Hill Rd Apt 311"). A different city counts as a different place. Tap a code to copy it. Codes are never put into Copy list or the CSV files.
+- **Look up or edit:** tap a code to open it. Tap a code there to copy it, or change the codes (separate them with /) and the note, then tap **Save**. **Delete** removes the place.
+- **Add:** a stop with no match shows **Add code**, which adds a new place for that address.
+- **Save codes CSV** downloads the whole list, with your edits, in the same columns as the Bay Route export.
+- **Matching:** stops are matched by house number and street name, so "3 Plaza View Lane Apt 5" matches "3 Plaza View Ln, Foster City". A different city counts as a different place. Addresses in the "Linked nearby" column share that place's codes.
+- **Privacy:** the codes are kept only in this browser on this device. They are not part of the app's files or this repository, and never go into Copy list or the stop CSV.
 
 ## Chinese / 中文
 

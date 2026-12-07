@@ -199,6 +199,15 @@ dialog h2{font-size:1.2rem}
     <div class="routes" id="routes"></div>
   </section>
   <section>
+    <div class="label">Entry codes</div>
+    <div class="grid">
+      <label class="btn" for="codesFile">Load codes CSV</label>
+      <button id="codesSave" type="button">Save codes CSV</button>
+    </div>
+    <input id="codesFile" class="vh" type="file" accept=".csv,text/csv,text/plain">
+    <div class="hint" id="codesState"></div>
+  </section>
+  <section>
     <div class="label">Export</div>
     <div class="grid">
       <button id="copyBtn" type="button">Copy list</button>
@@ -251,20 +260,6 @@ dialog h2{font-size:1.2rem}
       <p class="hint">Photos are sent straight from your browser to Anthropic and billed to your key. Get a key at console.anthropic.com. Only use this on a page you host yourself.</p>
     </div>
     <p class="hint">Addresses are placed on the map with OpenStreetMap's free geocoder, about one per second.</p>
-    <div class="linkrow">
-      <b>Bay Route entry codes</b>
-      <div id="brOff" style="display:grid;gap:8px">
-        <label>Bay Route address
-          <input id="brUrl" type="url" inputmode="url" placeholder="https://bay-route-codes.vercel.app" autocomplete="off">
-        </label>
-        <label>Bay Route password
-          <input id="brPass" type="password" autocomplete="off">
-        </label>
-        <div class="row2"><button type="button" id="brConnect">Connect</button><span class="hint" id="brMsg"></span></div>
-      </div>
-      <div id="brOn" class="row2" hidden><span class="hint" id="brState"></span><button type="button" id="brRefresh">Refresh codes</button><button type="button" id="brDisconnect">Disconnect</button></div>
-      <p class="hint">Stops whose address matches a Bay Route place show its entry codes. Tap a code to copy it. The password is used once to connect and isn't saved.</p>
-    </div>
     <div class="foot"><button value="close" class="primary">Done</button></div>
   </form>
 </dialog>
@@ -280,6 +275,20 @@ dialog h2{font-size:1.2rem}
     </label>
     <p class="hint">The file needs an Address column, or Street, City, State and ZIP columns. Stop, Note, Latitude and Longitude columns are used when present.</p>
     <div class="foot"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Add addresses</button></div>
+  </form>
+</dialog>
+<dialog id="codeDlg">
+  <form method="dialog" style="display:grid;gap:12px">
+    <h2 id="codeTitle" data-raw></h2>
+    <div class="hint" id="codeSub" data-raw></div>
+    <div class="codes" id="codeChips"></div>
+    <label>Codes (separate with /)
+      <input id="codeInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-raw>
+    </label>
+    <label>Note
+      <input id="codeNote" type="text" autocomplete="off" data-raw>
+    </label>
+    <div class="foot"><button type="button" id="codeDelete">Delete</button><button value="cancel">Cancel</button><button type="button" id="codeSaveBtn" class="primary">Save</button></div>
   </form>
 </dialog>
 <dialog id="manifestDlg">
@@ -496,7 +505,7 @@ function drawMarkers(list){
     const div = document.createElement("div");
     const b = document.createElement("b"); b.textContent = s.street || "Photo location";
     div.append(b, document.createElement("br"), locality(s) || `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`);
-    if (codesFor(s)) div.append(codesEl(codesFor(s)));
+    if (codesFor(s)) div.append(codesEl(codesFor(s), s));
     m.bindPopup(div);
     m.on("click", () => setActive(s.id, false));
     m.addTo(layer); markers.set(s.id, m);
@@ -626,7 +635,7 @@ function render(){
         el("div", {class: "street", "data-raw": "", onclick: () => setActive(s.id)}, s.street || "Photo location"),
         el("div", {class: "city"}, (s.place ? s.place + " · " : "") + (s.street ? locality(s) : `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`) + (s.cityFrom ? " (city from the stop before)" : "")),
         s.note ? el("div", {class: "note", "data-raw": ""}, s.note) : null,
-        codesFor(s) ? codesEl(codesFor(s)) : null,
+        codesFor(s) ? codesEl(codesFor(s), s) : (book?.rows?.length && s.street ? el("div", {class: "codes"}, addCodeBtn(s)) : null),
         el("div", {class: "meta" + (s.geo === "missing" || s.geo === "error" ? " err" : "")}, s.done ? "Delivered" : status)));
       const acts = el("div", {class: "row-actions"},
         el("a", {class: "btn", href: gmapsOne(s), target: "_blank", rel: "noopener"}, "Google"),
@@ -646,6 +655,7 @@ function render(){
   }
   if (!list.length) routes.append(el("span", {class: "hint"}, "Appears once you have stops."));
   for (const id of ["copyBtn", "copyCsvBtn", "csvBtn", "clearBtn"]) $(id).disabled = !list.length;
+  if (typeof syncCodes === "function" && $("codesState")) try { syncCodes(); } catch {}
   drawMarkers(list);
 }
 function parseLocality(v){
@@ -1308,7 +1318,7 @@ function syncSettings(){
   $("claudeFields").hidden = cfg.reader !== "claude";
   $("readerHint").textContent = cfg.reader === "claude" ? "Reading with Claude" : "Reading on this device";
 }
-$("settingsBtn").onclick = () => { syncSettings(); syncBr(); $("settings").showModal(); };
+$("settingsBtn").onclick = () => { syncSettings(); $("settings").showModal(); };
 $("reader").onchange = () => { $("claudeFields").hidden = $("reader").value !== "claude"; };
 $("settings").addEventListener("close", () => {
   cfg.reader = $("reader").value;
@@ -1355,12 +1365,12 @@ $("csvBtn").onclick = () => {
 };
 
 
-/* ---------- Bay Route entry codes ----------
-   Connects to the user's own Bay Route Codes site. The password is exchanged once for a
-   sign-in token (kept on this device); the codes are then fetched with that token and
-   matched to stops by house number and street name. */
-const BR = "snapmap.bayroute.v1";
-let br = store.get(BR, null);            // {url, token, places, at}
+/* ---------- entry codes ----------
+   The user loads their own codes CSV (Bay Route export: Area, Address, Codes, Note, ...).
+   It is kept only in this browser, never in the app's files, so the codes stay private.
+   Stops are matched to places by house number and street name. */
+const CB = "snapmap.codes.v1";
+let book = store.get(CB, null);            // {name, cols, rows: [{id, area, address, codes: [], note, status, changed, linked, extra}]}
 let brIndex = new Map();
 const SUFFIXES = new Set(SUFFIX.split("|").concat(["avenue", "street", "road", "drive", "court", "place", "boulevard", "lane", "highway", "parkway"]));
 const DIRS = {n: "north", s: "south", e: "east", w: "west", north: "north", south: "south", east: "east", west: "west"};
@@ -1378,93 +1388,138 @@ function addrKey(street){
   return m[1] + "|" + name.join("").slice(0, 24);
 }
 const cityKey = c => String(c || "").toLowerCase().replace(/[^a-z]/g, "");
+// "3 Plaza View Ln, Foster City" -> street and city.
+const splitAddr = a => { const i = String(a).indexOf(","); return i < 0 ? {street: a.trim(), city: ""} : {street: a.slice(0, i).trim(), city: a.slice(i + 1).replace(/\b(CA|California)\b.*$/i, "").replace(/,\s*$/, "").trim()}; };
 function buildBrIndex(){
   brIndex = new Map();
-  for (const p of br?.places || []) {
-    const k = addrKey(p.street); if (!k) continue;
-    if (!brIndex.has(k)) brIndex.set(k, []);
-    brIndex.get(k).push(p);
+  const add = (addr, row, linked) => { const {street, city} = splitAddr(addr); const k = addrKey(street); if (!k) return; if (!brIndex.has(k)) brIndex.set(k, []); brIndex.get(k).push({row, city, linked}); };
+  for (const row of book?.rows || []) {
+    add(row.address, row);
+    // "Linked nearby" addresses share this place's codes.
+    for (const l of String(row.linked || "").split("|")) if (l.trim()) add(l.trim(), row, true);
   }
 }
-const codeCache = new WeakMap();
 function codesFor(s){
   if (!brIndex.size || !s.street) return null;
   const k = addrKey(s.street); if (!k) return null;
   let hits = brIndex.get(k);
   if (!hits) {
-    // Allow small spelling gaps in the name, such as "Vaness" for "Van Ness": same number, one name inside the other.
+    // Allow small spelling gaps, such as "Vaness" for "Van Ness": same number, one name inside the other.
     const [num, name] = k.split("|");
     if (name.length >= 5) for (const [k2, v] of brIndex) { const [n2, nm2] = k2.split("|"); if (n2 === num && nm2.length >= 5 && (nm2.startsWith(name) || name.startsWith(nm2))) { hits = v; break; } }
   }
   if (!hits) return null;
   const c = cityKey(s.city);
-  // A different city means a different place; places with no city in Bay Route still count.
-  const same = hits.filter(p => !c || !p.city || cityKey(p.city) === c);
-  return same.length ? same : null;
+  // A different city means a different place; places listed without a city still count.
+  let ok = hits.filter(h => (!c || !h.city || cityKey(h.city) === c) && h.row.codes.length);
+  // The place's own entry wins over places that only list it as nearby.
+  if (ok.some(h => !h.linked)) ok = ok.filter(h => !h.linked);
+  const rows = [...new Set(ok.map(h => h.row))];
+  return rows.length ? rows : null;
 }
-function codesText(places){
-  return places.map(p => p.codes.map(c => (c.label ? c.label + ": " : "") + c.code).join(" · ")).join(" · ");
-}
-function codesEl(places){
+function codesText(rows){ return rows.map(r => r.codes.join(" / ")).join(" · "); }
+function codesEl(rows, s){
   const box = el("div", {class: "codes"});
-  for (const p of places) {
-    for (const c of p.codes) {
-      const b = el("button", {type: "button", class: "code", "data-raw": "", title: "Copy code"}, "🔑 ", c.label ? el("small", {}, c.label) : null, c.code);
-      b.addEventListener("click", async ev => { ev.stopPropagation(); try { await navigator.clipboard.writeText(c.code); toast(lang === "zh" ? "已复制门禁码" : "Code copied"); } catch { toast("Copy isn't allowed here"); } });
-      box.append(b);
-    }
-    const where = [p.street, p.notes].filter(Boolean).join(" · ");
-    if (where) box.append(el("div", {class: "codewhere", "data-raw": ""}, where));
+  for (const row of rows) {
+    const b = el("button", {type: "button", class: "code", "data-raw": "", title: "Look up or edit this code"}, "🔑 " + row.codes.join(" / "));
+    b.addEventListener("click", ev => { ev.stopPropagation(); openCode(row, s); });
+    box.append(b);
+    if (row.note) box.append(el("div", {class: "codewhere", "data-raw": ""}, row.note));
   }
   return box;
 }
-const brBase = u => String(u || "").trim().replace(/\/+$/, "").replace(/^(?!https?:\/\/)/, "https://");
-async function brFetch(path, opts = {}){
-  const r = await fetch(br.url + path, {...opts, headers: {...(opts.headers || {}), ...(br.token ? {Authorization: "Bearer " + br.token} : {})}});
-  if (r.status === 401) throw {code: "signed_out"};
-  if (!r.ok) throw {code: "http"};
-  return r.json();
+function addCodeBtn(s){
+  return el("button", {type: "button", onclick: () => openCode(null, s)}, "Add code");
 }
-async function brLoad(quiet){
-  if (!br?.token) return;
-  try {
-    const {places} = await brFetch("/api/codes");
-    br.places = places; br.at = Date.now(); store.set(BR, br); buildBrIndex(); render();
-    if (!quiet) toast(lang === "zh" ? `已载入 ${places.length} 个地点的门禁码` : `Codes loaded for ${places.length} places`);
-  } catch (e) {
-    if (e.code === "signed_out") { br = {url: br.url}; store.set(BR, br); buildBrIndex(); render(); notice("Bay Route signed you out. Connect again in Settings."); }
-    else if (!quiet) toast("Couldn't reach Bay Route. Using the codes saved earlier.");
+let codeRow = null, codeStop = null;
+function openCode(row, s){
+  codeRow = row; codeStop = s;
+  $("codeTitle").textContent = row ? row.address : [s.street, s.city].filter(Boolean).join(", ");
+  $("codeSub").textContent = row ? [row.area, row.changed ? (lang === "zh" ? "修改于 " : "Changed ") + row.changed : ""].filter(Boolean).join(" · ") : (lang === "zh" ? "新地点" : "New place");
+  $("codeInput").value = row ? row.codes.join(" / ") : "";
+  $("codeNote").value = row ? row.note || "" : "";
+  $("codeDelete").hidden = !row;
+  const chips = $("codeChips"); chips.replaceChildren();
+  for (const c of row?.codes || []) {
+    const b = el("button", {type: "button", class: "code", "data-raw": ""}, "📋 " + c);
+    b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(c); toast(lang === "zh" ? "已复制门禁码" : "Code copied"); } catch { toast("Copy isn't allowed here"); } });
+    chips.append(b);
   }
-  syncBr();
+  $("codeDlg").showModal();
 }
-function syncBr(){
-  const on = !!br?.token;
-  $("brOff").hidden = on; $("brOn").hidden = !on;
-  $("brUrl").value = br?.url || "";
-  if (on) {
-    const n = br.places?.length || 0, matched = stops.filter(s => codesFor(s)).length;
-    $("brState").textContent = lang === "zh" ? `已连接 · ${n} 个地点 · ${matched} 个站点有门禁码` : `Connected · ${n} places · ${matched} of your stops have codes`;
+const today = () => new Date().toISOString().slice(0, 10);
+function saveBook(){ store.set(CB, book); buildBrIndex(); render(); syncCodes(); }
+$("codeSaveBtn").onclick = () => {
+  const codes = $("codeInput").value.split("/").map(x => x.trim()).filter(Boolean), note = $("codeNote").value.trim();
+  if (!book) book = {name: "", cols: null, rows: []};
+  if (codeRow) Object.assign(codeRow, {codes, note, status: "Updated 已修改", changed: today()});
+  else if (codes.length) {
+    const s = codeStop, address = [s.street, s.city].filter(Boolean).join(", ");
+    book.rows.push({id: "snap-" + Date.now().toString(36), area: "", address, codes, note, status: "New 新增", changed: today(), linked: "", extra: {}});
   }
-}
-$("brConnect").onclick = async () => {
-  const url = brBase($("brUrl").value), password = $("brPass").value;
-  if (!$("brUrl").value.trim() || !password) { $("brMsg").textContent = "Enter the address and password."; return; }
-  $("brMsg").textContent = "Connecting…"; $("brConnect").disabled = true;
-  try {
-    const r = await fetch(url + "/api/link", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password})});
-    if (r.status === 401) { $("brMsg").textContent = "That password didn't work."; return; }
-    if (r.status === 429) { $("brMsg").textContent = "Too many tries. Wait 15 minutes."; return; }
-    if (!r.ok) throw 0;
-    const {token} = await r.json();
-    br = {url, token}; store.set(BR, br); $("brPass").value = ""; $("brMsg").textContent = "";
-    await brLoad(false);
-  } catch { $("brMsg").textContent = "Couldn't reach Bay Route at that address."; }
-  finally { $("brConnect").disabled = false; }
+  saveBook(); $("codeDlg").close(); toast(lang === "zh" ? "门禁码已保存" : "Code saved");
 };
-$("brRefresh").onclick = () => brLoad(false);
-$("brDisconnect").onclick = () => { br = {url: br?.url || ""}; store.set(BR, br); buildBrIndex(); render(); syncBr(); };
+$("codeDelete").onclick = () => {
+  if (!codeRow) return;
+  if (!$("codeDelete").dataset.armed) { $("codeDelete").dataset.armed = "1"; $("codeDelete").textContent = "Tap again to delete"; setTimeout(() => { delete $("codeDelete").dataset.armed; $("codeDelete").textContent = "Delete"; }, 3000); return; }
+  delete $("codeDelete").dataset.armed; $("codeDelete").textContent = "Delete";
+  book.rows = book.rows.filter(r => r !== codeRow); saveBook(); $("codeDlg").close();
+};
+// The Bay Route export: 区域 Area, 地址 Address, 门码 Codes, 备注 Note, 状态 Status, 修改日期 Last changed, 附近关联 Linked nearby, ID.
+// Plain "Address, Codes" CSVs work too.
+function loadCodesCsv(text, name){
+  const rows = parseCsv(text.replace(/^﻿/, ""));
+  if (rows.length < 2) throw 0;
+  const head = rows[0].map(h => h.toLowerCase());
+  const col = (...keys) => head.findIndex(h => keys.some(k => h.includes(k)));
+  const cA = col("address", "地址"), cC = col("code", "门码"), cN = col("note", "备注"), cR = col("area", "区域"),
+    cS = col("status", "状态"), cD = col("changed", "修改日期"), cL = col("linked", "附近"), cI = col("id");
+  if (cA < 0 || cC < 0) throw 0;
+  const out = [];
+  for (const r of rows.slice(1)) {
+    const address = (r[cA] || "").trim(); if (!address) continue;
+    out.push({id: (cI >= 0 && r[cI]) || "row" + out.length, area: cR >= 0 ? r[cR] || "" : "", address,
+      codes: String(r[cC] || "").split("/").map(x => x.trim()).filter(Boolean), note: cN >= 0 ? r[cN] || "" : "",
+      status: cS >= 0 ? r[cS] || "" : "", changed: cD >= 0 ? r[cD] || "" : "", linked: cL >= 0 ? r[cL] || "" : ""});
+  }
+  if (!out.length) throw 0;
+  book = {name, cols: rows[0], rows: out}; saveBook();
+  return out.length;
+}
+function parseCsv(text){
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(f); f = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += ch;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+$("codesFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { const n = loadCodesCsv(await f.text(), f.name); toast(lang === "zh" ? `已载入 ${n} 个地点的门禁码` : `Codes loaded for ${n} places`); }
+  catch { toast(lang === "zh" ? "这个文件里找不到地址和门码列" : "Couldn't find Address and Codes columns in that file"); }
+});
+$("codesSave").onclick = () => {
+  if (!book?.rows?.length) return;
+  const q = v => /[",\n]/.test(v = String(v ?? "")) ? `"${v.replace(/"/g, '""')}"` : v;
+  const head = ["区域 Area", "地址 Address", "门码 Codes", "备注 Note", "状态 Status", "修改日期 Last changed", "附近关联 Linked nearby", "ID"];
+  const lines = [head, ...book.rows.map(r => [r.area, r.address, r.codes.join(" / "), r.note, r.status, r.changed, r.linked, r.id])].map(r => r.map(q).join(","));
+  const blob = new Blob(["﻿" + lines.join("\r\n")], {type: "text/csv"});
+  const a = el("a", {href: URL.createObjectURL(blob), download: `BayRoute-codes-${today()}.csv`}); document.body.append(a); a.click(); a.remove();
+};
+function syncCodes(){
+  const n = book?.rows?.length || 0;
+  $("codesSave").disabled = !n;
+  const matched = stops.filter(s => codesFor(s)).length;
+  $("codesState").textContent = !n ? (lang === "zh" ? "载入门禁码 CSV 后，地址相符的站点会显示门禁码。门禁码只保存在本机。" : "Load your codes CSV and stops at matching addresses show their codes. Codes stay on this device only.")
+    : (lang === "zh" ? `${n} 个地点 · ${matched} 个站点有门禁码` : `${n} places · ${matched} of your stops have codes`);
+}
 buildBrIndex();
-
 /* ---------- Chinese interface ----------
    The app is written in English. In Chinese mode, every piece of interface text that
    appears on the page is swapped for its translation as it appears, so the rest of the
@@ -1513,13 +1568,9 @@ const ZH = {
   "This order was already the shortest found": "当前顺序已经是最短路线",
   "No addresses found. Each line needs a street number.": "未找到地址。每行都需要门牌号。", "Nothing to add": "没有可添加的内容",
   "Address": "地址", "Note": "备注", "Stop #": "编号",
-  "Bay Route entry codes": "Bay Route 门禁码", "Bay Route address": "Bay Route 网址", "Bay Route password": "Bay Route 密码",
-  "Connect": "连接", "Connecting…": "正在连接…", "Refresh codes": "刷新门禁码", "Disconnect": "断开连接", "Copy code": "复制门禁码",
-  "Stops whose address matches a Bay Route place show its entry codes. Tap a code to copy it. The password is used once to connect and isn't saved.": "地址与 Bay Route 地点相符的站点会显示门禁码，点一下即可复制。密码只在连接时使用一次，不会保存。",
-  "Enter the address and password.": "请输入网址和密码。", "That password didn't work.": "密码不正确。",
-  "Too many tries. Wait 15 minutes.": "尝试次数过多，请等 15 分钟。", "Couldn't reach Bay Route at that address.": "无法通过该网址连接 Bay Route。",
-  "Bay Route signed you out. Connect again in Settings.": "Bay Route 已退出登录，请在设置中重新连接。",
-  "Couldn't reach Bay Route. Using the codes saved earlier.": "无法连接 Bay Route，正在使用之前保存的门禁码。",
+  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码",
+  "Look up or edit this code": "查看或编辑门禁码", "Codes (separate with /)": "门禁码（用 / 分隔）", "Delete": "删除",
+  "Tap again to delete": "再点一次以删除",
 };
 const ZHP = [
   [/^(\d+) stops?( · (\d+) done)?$/, (m) => `${m[1]} 个站点${m[2] ? ` · 已送达 ${m[3]}` : ""}`],
@@ -1605,7 +1656,6 @@ setLang(lang);
 
 load(); syncSettings(); $("roundTrip").checked = !!cfg.roundTrip; setSheet(innerWidth >= 900 ? "half" : "peek"); render(); fitAll();
 addEventListener("load", () => setTimeout(() => loadOcrScript().catch(() => {}), 500));
-brLoad(true);
 for (const s of stops) if (s.geo === "pending") geocodeLater(s.id);
 </script>
 </body>
