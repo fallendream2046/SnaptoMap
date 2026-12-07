@@ -47,6 +47,23 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .iconbtn{width:42px;height:42px;padding:0!important;justify-content:center;font-size:1.15rem}
 .iconbtn[aria-expanded="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .menu{position:fixed;z-index:1002;top:calc(68px + env(safe-area-inset-top,0px));right:max(10px,env(safe-area-inset-right,0px));width:min(380px,calc(100vw - 20px));max-height:calc(100dvh - 84px - env(safe-area-inset-top,0px));overflow:auto;border-radius:20px;padding:16px;display:grid;gap:16px;transform-origin:top right;transition:opacity .18s ease,transform .18s ease,visibility .18s}
+.codespanel{width:min(460px,calc(100vw - 20px));padding:0;gap:0;display:flex;flex-direction:column;overflow:hidden;height:calc(100dvh - 84px - env(safe-area-inset-top,0px))}
+.cphead{padding:14px 14px 10px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
+.cptitle{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.cptitle b{font-family:var(--display);font-size:1.15rem}
+#cpSearch{width:100%;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:0 12px;font:inherit;font-size:16px}
+.cpchips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.cpchips::-webkit-scrollbar{display:none}
+.cpchips button{flex:none;border-radius:999px;padding:6px 12px;font-size:.85rem;white-space:nowrap}
+.cpchips button[aria-pressed="true"]{background:#f5b400;border-color:#f5b400;color:#231a00}
+.cplist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.cprow{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+.cprow .a{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cprow .s{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cprow .c{font:800 1.15rem/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#a87800;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+@media (prefers-color-scheme:dark){.cprow .c{color:#ffd23f}}
+.cpfoot{padding:10px 14px 14px;border-top:1px solid var(--line);display:grid;gap:8px}
+@media (max-width:420px){.chip{display:none}}
 .menu:not(.open){opacity:0;transform:translateY(-10px) scale(.98);visibility:hidden;pointer-events:none}
 .menu section{display:grid;gap:8px}
 .menu .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -172,9 +189,30 @@ dialog h2{font-size:1.2rem}
   <h1 class="brand">Snap to Map</h1>
   <span class="chip" id="chip"></span>
   <label class="btn primary" for="files">Add photos</label>
+  <button id="codesBtn" class="iconbtn" type="button" aria-label="Entry codes" aria-expanded="false" aria-controls="codesPanel">🔑</button>
   <button id="menuBtn" class="iconbtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button>
 </header>
 
+<section class="menu glass codespanel" id="codesPanel" aria-label="Entry codes">
+  <div class="cphead">
+    <div class="cptitle"><b>Entry codes</b><span class="hint" id="cpCount"></span></div>
+    <input id="cpSearch" type="search" placeholder="Search address, code or note" autocomplete="off" autocapitalize="off" spellcheck="false" data-raw>
+    <div class="cpchips" id="cpChips"></div>
+  </div>
+  <div class="cplist" id="cpList"></div>
+  <div class="cpfoot">
+    <button type="button" id="cpAdd" class="primary">+ Add place</button>
+    <input id="codesFile" class="vh" type="file" accept=".csv,text/csv,text/plain">
+    <div class="hint" id="codesState"></div>
+    <div id="shareBox" class="linkrow" hidden>
+      <div id="shareOff" class="row2">
+        <input id="sharePass" type="password" placeholder="Shared codes password" autocomplete="current-password" style="flex:1;min-width:150px">
+        <button type="button" id="shareSignIn">Sign in</button>
+      </div>
+      <div id="shareOn" class="row2" hidden><span class="hint" id="shareState"></span><button type="button" id="shareSync">Sync now</button><button type="button" id="shareSignOut">Sign out</button></div>
+    </div>
+  </div>
+</section>
 <nav class="menu glass" id="menu" aria-label="Menu">
   <section>
     <div class="label">Add stops</div>
@@ -197,18 +235,6 @@ dialog h2{font-size:1.2rem}
   <section>
     <div class="label">Directions in Google Maps</div>
     <div class="routes" id="routes"></div>
-  </section>
-  <section>
-    <div class="label">Entry codes</div>
-    <input id="codesFile" class="vh" type="file" accept=".csv,text/csv,text/plain">
-    <div class="hint" id="codesState"></div>
-    <div id="shareBox" class="linkrow" hidden>
-      <div id="shareOff" class="row2">
-        <input id="sharePass" type="password" placeholder="Shared codes password" autocomplete="current-password" style="flex:1;min-width:150px">
-        <button type="button" id="shareSignIn">Sign in</button>
-      </div>
-      <div id="shareOn" class="row2" hidden><span class="hint" id="shareState"></span><button type="button" id="shareSync">Sync now</button><button type="button" id="shareSignOut">Sign out</button></div>
-    </div>
   </section>
   <section>
     <div class="label">Export</div>
@@ -285,6 +311,9 @@ dialog h2{font-size:1.2rem}
     <h2 id="codeTitle" data-raw></h2>
     <div class="hint" id="codeSub" data-raw></div>
     <div class="codes" id="codeChips"></div>
+    <label>Address
+      <input id="codeAddr" type="text" autocomplete="off" data-raw>
+    </label>
     <label>Codes (separate with /)
       <input id="codeInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-raw>
     </label>
@@ -1257,16 +1286,31 @@ function setMenu(open){
   $("menuBtn").setAttribute("aria-expanded", String(open));
   $("menuBtn").textContent = open ? "✕" : "☰";
 }
-$("menuBtn").onclick = () => setMenu(!$("menu").classList.contains("open"));
+function setCodes(open){
+  $("codesPanel").classList.toggle("open", open);
+  $("codesBtn").setAttribute("aria-expanded", String(open));
+  if (open) { setMenu(false); renderCodesList(); }
+}
+$("menuBtn").onclick = () => { const o = !$("menu").classList.contains("open"); if (o) setCodes(false); setMenu(o); };
+$("codesBtn").onclick = () => setCodes(!$("codesPanel").classList.contains("open"));
 $("menu").addEventListener("click", e => {
   // Clear asks for a second tap, so the menu stays open for it.
   if (e.target.closest("#clearBtn")) return;
   if (e.target.closest("button, a, label.btn")) setTimeout(() => setMenu(false), 0);
 });
+// Close a panel only on a tap clearly outside it (not inside a dialog it opened).
 document.addEventListener("pointerdown", e => {
+  if (e.target.closest("dialog")) return;
   if ($("menu").classList.contains("open") && !e.target.closest("#menu, #menuBtn")) setMenu(false);
+  if ($("codesPanel").classList.contains("open") && !e.target.closest("#codesPanel, #codesBtn")) setCodes(false);
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) { setMenu(false); setCodes(false); } });
+// iPhone: typing in a field scrolls the whole page up, pushing the top bar off screen,
+// and it can stay there after the keyboard closes. Put the page back each time.
+const unscroll = () => { if (!document.activeElement?.matches?.("input,textarea,select")) { scrollTo(0, 0); document.scrollingElement.scrollTop = 0; } };
+document.addEventListener("focusout", () => setTimeout(unscroll, 50));
+window.visualViewport?.addEventListener("resize", () => setTimeout(unscroll, 50));
+addEventListener("scroll", () => { if (scrollY && !document.activeElement?.matches?.("input,textarea,select")) unscroll(); });
 
 /* ---------- pull-up stop sheet: peek, half or full height ---------- */
 let sheetState = "peek";
@@ -1436,7 +1480,9 @@ function addCodeBtn(s){
 let codeRow = null, codeStop = null;
 function openCode(row, s){
   codeRow = row; codeStop = s;
-  $("codeTitle").textContent = row ? row.address : [s.street, s.city].filter(Boolean).join(", ");
+  const addr = row ? row.address : s ? [s.street, s.city].filter(Boolean).join(", ") : "";
+  $("codeTitle").textContent = addr || (lang === "zh" ? "新地点" : "New place");
+  $("codeAddr").value = addr;
   $("codeSub").textContent = row ? [row.area, row.changed ? (lang === "zh" ? "修改于 " : "Changed ") + row.changed : ""].filter(Boolean).join(" · ") : (lang === "zh" ? "新地点" : "New place");
   $("codeInput").value = row ? row.codes.join(" / ") : "";
   $("codeNote").value = row ? row.note || "" : "";
@@ -1450,14 +1496,15 @@ function openCode(row, s){
   $("codeDlg").showModal();
 }
 const today = () => new Date().toISOString().slice(0, 10);
-function saveBook(){ store.set(CB, book); buildBrIndex(); render(); syncCodes(); }
+function saveBook(){ store.set(CB, book); buildBrIndex(); render(); syncCodes(); renderCodesList(); }
 $("codeSaveBtn").onclick = () => {
   const codes = $("codeInput").value.split("/").map(x => x.trim()).filter(Boolean), note = $("codeNote").value.trim();
+  const address = $("codeAddr").value.trim();
+  if (!address) { $("codeAddr").focus(); return; }
   if (!book) book = {name: "", cols: null, rows: []};
-  if (codeRow) { Object.assign(codeRow, {codes, note, status: "Updated 已修改", changed: today()}); pushChange("put", codeRow); }
-  else if (codes.length) {
-    const s = codeStop, address = [s.street, s.city].filter(Boolean).join(", ");
-    const row = {id: "snap-" + Date.now().toString(36), area: "", address, codes, note, status: "New 新增", changed: today(), linked: ""};
+  if (codeRow) { Object.assign(codeRow, {address, codes, note, status: "Updated 已修改", changed: today()}); pushChange("put", codeRow); }
+  else if (codes.length || note) {
+    const row = {id: "snap-" + Date.now().toString(36), area: !codeStop && cpRegion !== "All" ? cpRegion : "", address, codes, note, status: "New 新增", changed: today(), linked: ""};
     book.rows.push(row); pushChange("put", row);
   }
   saveBook(); $("codeDlg").close(); toast(lang === "zh" ? "门禁码已保存" : "Code saved");
@@ -1526,6 +1573,37 @@ function syncCodes(){
     : (lang === "zh" ? `${n} 个地点 · ${matched} 个站点有门禁码` : `${n} places · ${matched} of your stops have codes`);
 }
 buildBrIndex();
+
+/* ---------- entry codes list (the 🔑 panel) ---------- */
+let cpRegion = "All", cpLimit = 60;
+const regionOf = r => String(r.area || "").split("·")[0].trim() || (lang === "zh" ? "其他" : "Other");
+const fold = t => String(t || "").toLowerCase().replace(/[^a-z0-9#*\u4e00-\u9fff]+/g, " ").trim();
+function renderCodesList(){
+  if (!$("codesPanel").classList.contains("open")) return;
+  const rows = book?.rows || [];
+  const counts = {}; for (const r of rows) { const g = regionOf(r); counts[g] = (counts[g] || 0) + 1; }
+  const chips = $("cpChips"); chips.replaceChildren();
+  for (const [g, n] of [[lang === "zh" ? "全部" : "All", rows.length], ...Object.entries(counts).sort((a, b) => b[1] - a[1])]) {
+    const key = g === "全部" ? "All" : g;
+    chips.append(el("button", {type: "button", "aria-pressed": String(cpRegion === key), "data-raw": "", onclick: () => { cpRegion = key; cpLimit = 60; renderCodesList(); }}, `${g} ${n}`));
+  }
+  const q = fold($("cpSearch").value), words = q.split(" ").filter(Boolean);
+  const hits = rows.filter(r => (cpRegion === "All" || regionOf(r) === cpRegion) && (!words.length || words.every(w => fold([r.address, r.codes.join(" "), r.note, r.area, r.linked].join(" ")).includes(w))));
+  $("cpCount").textContent = lang === "zh" ? `${hits.length} 个地点` : `${hits.length} place${hits.length === 1 ? "" : "s"}`;
+  const list = $("cpList"); list.replaceChildren();
+  if (!rows.length) list.append(el("div", {class: "hint"}, lang === "zh" ? "还没有门禁码。登录共享门禁码，或点“添加地点”。" : "No codes yet. Sign in to the shared codes below, or tap Add place."));
+  else if (!hits.length) list.append(el("div", {class: "hint"}, lang === "zh" ? "没有找到。" : "Nothing found."));
+  for (const r of hits.slice(0, cpLimit)) {
+    const b = el("button", {type: "button", class: "cprow", "data-raw": ""},
+      el("div", {style: "min-width:0"}, el("div", {class: "a"}, r.address), el("div", {class: "s"}, [r.area, r.note].filter(Boolean).join(" · "))),
+      el("div", {class: "c"}, r.codes.length ? r.codes.join(" / ") : "—"));
+    b.onclick = () => openCode(r, null);
+    list.append(b);
+  }
+  if (hits.length > cpLimit) list.append(el("button", {type: "button", onclick: () => { cpLimit += 100; renderCodesList(); }}, lang === "zh" ? `显示更多（还有 ${hits.length - cpLimit} 个）` : `Show more (${hits.length - cpLimit} left)`));
+}
+$("cpSearch").addEventListener("input", () => { cpLimit = 60; renderCodesList(); });
+$("cpAdd").onclick = () => openCode(null, null);
 
 /* ---------- shared codes database ----------
    When the site runs on Vercel with a database (api/codes.js), every device that signs in
@@ -1662,7 +1740,7 @@ const ZH = {
   "This order was already the shortest found": "当前顺序已经是最短路线",
   "No addresses found. Each line needs a street number.": "未找到地址。每行都需要门牌号。", "Nothing to add": "没有可添加的内容",
   "Address": "地址", "Note": "备注", "Stop #": "编号",
-  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码", "Codes": "门禁码",
+  "Entry codes": "门禁码", "Load codes CSV": "载入门禁码 CSV", "Save codes CSV": "保存门禁码 CSV", "Add code": "添加门禁码", "Codes": "门禁码", "+ Add place": "+ 添加地点", "Search address, code or note": "搜索地址、门禁码或备注",
   "Look up or edit this code": "查看或编辑门禁码", "Codes (separate with /)": "门禁码（用 / 分隔）", "Delete": "删除",
   "Tap again to delete": "再点一次以删除",
   "Shared codes password": "共享门禁码密码", "Sign in": "登录", "Sync now": "立即同步", "Sign out": "退出",

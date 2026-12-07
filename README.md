@@ -58,6 +58,7 @@ The map fills the whole screen. A small bar at the top shows the stop count, an 
 
 Stops at an address that has entry codes show a yellow 🔑 button with the codes, and their map pin gets a yellow dot. The codes also show in the pin's pop-up and in the driver manifest.
 
+- **Codes list:** the 🔑 button in the top bar drops down the full list of places with codes, like the Bay Route app. Search by address, code or note, filter by area, and tap a place to look it up or edit it. **+ Add place** adds one. Signing in to shared codes is at the bottom of this list.
 - **Look up or edit:** tap **Codes** on a stop, or tap the 🔑 button. Tap a code to copy it, or change the codes (separate them with /) and the note, then tap **Save**. **Delete** removes the place. On a stop with no codes yet, **Codes** adds a new place for that address.
 - **Matching:** stops are matched by house number and street name, so "3 Plaza View Lane Apt 5" matches "3 Plaza View Ln, Foster City". A different city counts as a different place. Addresses in the "Linked nearby" column share that place's codes.
 - **Privacy:** the codes are never part of the app's files or this repository, and never go into Copy list or the stop CSV.
